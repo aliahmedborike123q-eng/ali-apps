@@ -1,0 +1,376 @@
+name: build-app02-sada
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app02-sada.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "Sada"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.sada"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.sada"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+      <application android:label="صدى" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#12091F" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#FF3D81" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FF9F43" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/sada
+      cat > app/src/main/java/com/ali/sada/Main.kt <<'EOF_6'
+      package com.ali.sada
+      
+      import android.Manifest
+      import android.app.Activity
+      import android.content.ContentValues
+      import android.content.Intent
+      import android.content.pm.PackageManager
+      import android.graphics.Canvas
+      import android.graphics.Color
+      import android.graphics.Paint
+      import android.graphics.RectF
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.media.AudioAttributes
+      import android.media.AudioFormat
+      import android.media.AudioRecord
+      import android.media.AudioTrack
+      import android.media.MediaRecorder
+      import android.os.Build
+      import android.os.Bundle
+      import android.os.Handler
+      import android.os.Looper
+      import android.provider.MediaStore
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.Button
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import android.widget.Toast
+      import java.io.ByteArrayOutputStream
+      import java.io.File
+      import java.nio.ByteBuffer
+      import java.nio.ByteOrder
+      import kotlin.math.PI
+      import kotlin.math.abs
+      import kotlin.math.sin
+      
+      class Wave(c: Activity) : View(c) {
+          var bars = FloatArray(0)
+          var color = Color.parseColor("#FF3D81")
+          private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+          override fun onDraw(cv: Canvas) {
+              val w = width.toFloat(); val h = height.toFloat()
+              val n = 56
+              val gap = w / n
+              p.color = color
+              for (i in 0 until n) {
+                  val idx = if (bars.isEmpty()) -1 else (i * bars.size) / n
+                  val v = if (idx < 0) 0.04f else bars[idx].coerceIn(0.04f, 1f)
+                  val bh = v * h * 0.9f
+                  cv.drawRoundRect(RectF(i * gap + gap * 0.2f, (h - bh) / 2, i * gap + gap * 0.8f, (h + bh) / 2), gap, gap, p)
+              }
+          }
+      }
+      
+      class Main : Activity() {
+          private val SR = 44100
+          private val BG = Color.parseColor("#12091F")
+          private val CARD = Color.parseColor("#201336")
+          private val PINK = Color.parseColor("#FF3D81")
+          private val ORG = Color.parseColor("#FF9F43")
+          private val TXT = Color.parseColor("#FFFFFF")
+          private val SUB = Color.parseColor("#B7A9D6")
+          private var pcm = ShortArray(0)
+          private var recording = false
+          private var track: AudioTrack? = null
+          private var cur = 0
+          private var lastOut = ShortArray(0)
+          private var lastRate = SR
+          private lateinit var wave: Wave
+          private lateinit var recBtn: TextView
+          private lateinit var status: TextView
+          private val cards = ArrayList<LinearLayout>()
+          private val ui = Handler(Looper.getMainLooper())
+          private val names = listOf("🎙️|الصوت الأصلي", "🤖|روبوت", "🐿️|سنجاب", "🦖|عملاق", "🏔️|كهف", "👽|فضائي", "📻|راديو قديم")
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              window.navigationBarColor = BG
+              val scroll = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              val head = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(24), dp(22), dp(24))
+                  background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(PINK, ORG)).apply { cornerRadius = dp(26).toFloat() }
+              }
+              head.addView(tv("🎤 صدى", 30f, Color.WHITE, true))
+              head.addView(tv("سجّل صوتك وحوّله لروبوت أو سنجاب أو عملاق أو صدى كهف، وشاركه مع أصحابك.", 14f, Color.parseColor("#FFF4F4"), false).apply { setPadding(0, dp(6), 0, 0) })
+              root.addView(head)
+      
+              wave = Wave(this)
+              root.addView(wave, LinearLayout.LayoutParams(-1, dp(120)).apply { topMargin = dp(18) })
+      
+              recBtn = TextView(this).apply {
+                  text = "🎙️"; textSize = 38f; gravity = Gravity.CENTER
+                  background = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(PINK) }
+                  setOnClickListener { toggle() }
+              }
+              root.addView(recBtn, LinearLayout.LayoutParams(dp(96), dp(96)).apply { gravity = Gravity.CENTER_HORIZONTAL; topMargin = dp(8) })
+              status = tv("اضغط على الميكروفون وابدأ الكلام", 14f, SUB).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dp(10), 0, dp(10)) }
+              root.addView(status)
+      
+              root.addView(tv("اختار التأثير", 16f, TXT, true).apply { setPadding(dp(4), dp(10), 0, dp(6)) })
+              var row: LinearLayout? = null
+              for (i in names.indices) {
+                  if (i % 2 == 0) { row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }; root.addView(row, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) }) }
+                  val parts = names[i].split("|")
+                  val card = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(8), dp(16), dp(8), dp(16))
+                      background = shape(CARD, 20)
+                      setOnClickListener { pick(i) }
+                  }
+                  card.addView(TextView(this).apply { text = parts[0]; textSize = 30f; gravity = Gravity.CENTER })
+                  card.addView(tv(parts[1], 14f, TXT, true).apply { textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(0, dp(6), 0, 0) })
+                  cards.add(card)
+                  row!!.addView(card, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+              }
+              if (names.size % 2 == 1) row!!.addView(View(this), LinearLayout.LayoutParams(0, 1, 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+      
+              val acts = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+              val play = Button(this).apply { text = "▶  تشغيل"; isAllCaps = false; setTextColor(Color.WHITE); textSize = 16f; background = shape(Color.parseColor("#3A2562"), 18); setOnClickListener { pick(cur) } }
+              val share = Button(this).apply { text = "📤  مشاركة"; isAllCaps = false; setTextColor(Color.WHITE); textSize = 16f; background = shape(PINK, 18); setOnClickListener { shareIt() } }
+              acts.addView(play, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+              acts.addView(share, LinearLayout.LayoutParams(0, dp(54), 1f).apply { setMargins(dp(5), 0, dp(5), 0) })
+              root.addView(acts, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(22) })
+              scroll.addView(root)
+              setContentView(scroll)
+              mark()
+          }
+      
+          private fun mark() {
+              for (i in cards.indices) cards[i].background = shape(if (i == cur && pcm.isNotEmpty()) Color.parseColor("#5A2A7A") else CARD, 20)
+          }
+      
+          private fun toggle() {
+              if (recording) { recording = false; return }
+              if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                  requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 7); return
+              }
+              startRec()
+          }
+      
+          override fun onRequestPermissionsResult(rc: Int, p: Array<out String>, g: IntArray) {
+              super.onRequestPermissionsResult(rc, p, g)
+              if (rc == 7 && g.isNotEmpty() && g[0] == PackageManager.PERMISSION_GRANTED) startRec()
+              else status.text = "محتاجين إذن الميكروفون عشان نسجل."
+          }
+      
+          private fun startRec() {
+              track?.release(); track = null
+              recording = true
+              recBtn.text = "⏹"; status.text = "بسجّل... اضغط تاني للإيقاف"
+              Thread {
+                  val min = AudioRecord.getMinBufferSize(SR, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT)
+                  val ar = AudioRecord(MediaRecorder.AudioSource.MIC, SR, android.media.AudioFormat.CHANNEL_IN_MONO, android.media.AudioFormat.ENCODING_PCM_16BIT, maxOf(min, 8192))
+                  val chunks = ArrayList<ShortArray>()
+                  val peaks = ArrayList<Float>()
+                  val buf = ShortArray(2048)
+                  var total = 0
+                  try {
+                      ar.startRecording()
+                      while (recording && total < SR * 60) {
+                          val n = ar.read(buf, 0, buf.size)
+                          if (n > 0) {
+                              chunks.add(buf.copyOf(n)); total += n
+                              var mx = 0; for (k in 0 until n) mx = maxOf(mx, abs(buf[k].toInt()))
+                              peaks.add(mx / 20000f)
+                              val snap = peaks.takeLast(56).toFloatArray()
+                              ui.post { wave.bars = snap; wave.color = PINK; wave.invalidate() }
+                          }
+                      }
+                  } catch (e: Throwable) {
+                      ui.post { status.text = "مشكلة في الميكروفون: ${e.message}" }
+                  }
+                  try { ar.stop() } catch (e: Throwable) {}
+                  ar.release()
+                  val all = ShortArray(total); var o = 0
+                  for (c in chunks) { System.arraycopy(c, 0, all, o, c.size); o += c.size }
+                  pcm = all
+                  recording = false
+                  ui.post {
+                      recBtn.text = "🎙️"
+                      if (total < SR / 4) status.text = "التسجيل قصير. جرب تاني."
+                      else { status.text = "تمام. اختار تأثير من تحت."; pick(cur) }
+                  }
+              }.start()
+          }
+      
+          private fun clamp(f: Float): Short = (f.coerceIn(-1f, 1f) * 32767f).toInt().toShort()
+      
+          private fun process(i: Int): Pair<ShortArray, Int> {
+              val n = pcm.size
+              val x = FloatArray(n) { pcm[it] / 32768f }
+              when (i) {
+                  1 -> return Pair(ShortArray(n) { clamp(x[it] * sin(2.0 * PI * it * 65.0 / SR).toFloat() * 1.8f) }, SR)
+                  2 -> return Pair(pcm, (SR * 1.7).toInt())
+                  3 -> return Pair(pcm, (SR * 0.62).toInt())
+                  4 -> {
+                      val tail = SR
+                      val out = FloatArray(n + tail)
+                      val d = intArrayOf((SR * 0.13).toInt(), (SR * 0.27).toInt(), (SR * 0.43).toInt())
+                      val g = floatArrayOf(0.55f, 0.38f, 0.26f)
+                      for (k in out.indices) {
+                          var v = if (k < n) x[k] else 0f
+                          for (j in 0..2) { val s = k - d[j]; if (s in 0 until n) v += x[s] * g[j] }
+                          out[k] = v
+                      }
+                      return Pair(ShortArray(out.size) { clamp(out[it]) }, SR)
+                  }
+                  5 -> return Pair(ShortArray(n) { clamp(x[it] * 0.3f + x[it] * sin(2.0 * PI * it * 380.0 / SR).toFloat() * 0.9f) }, (SR * 1.15).toInt())
+                  6 -> {
+                      var lp1 = 0f; var lp2 = 0f
+                      val rnd = java.util.Random(5)
+                      return Pair(ShortArray(n) {
+                          lp1 += 0.35f * (x[it] - lp1)
+                          lp2 += 0.04f * (lp1 - lp2)
+                          val bp = (lp1 - lp2) * 3.2f
+                          clamp(bp.coerceIn(-0.55f, 0.55f) + (rnd.nextFloat() - 0.5f) * 0.03f)
+                      }, SR)
+                  }
+              }
+              return Pair(pcm, SR)
+          }
+      
+          private fun pick(i: Int) {
+              cur = i; mark()
+              if (pcm.isEmpty()) { status.text = "سجّل صوتك الأول."; return }
+              val (out, rate) = process(i)
+              lastOut = out; lastRate = rate
+              val nb = 56
+              val bars = FloatArray(nb) { b ->
+                  val s = b * out.size / nb; val e = maxOf(s + 1, (b + 1) * out.size / nb)
+                  var mx = 0; for (k in s until minOf(e, out.size)) mx = maxOf(mx, abs(out[k].toInt()))
+                  mx / 20000f
+              }
+              wave.bars = bars; wave.color = ORG; wave.invalidate()
+              track?.release()
+              try {
+                  val t = AudioTrack.Builder()
+                      .setAudioAttributes(AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build())
+                      .setAudioFormat(AudioFormat.Builder().setEncoding(AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build())
+                      .setBufferSizeInBytes(maxOf(out.size * 2, 4096))
+                      .setTransferMode(AudioTrack.MODE_STATIC).build()
+                  t.write(out, 0, out.size)
+                  t.play(); track = t
+                  status.text = "شغال: " + names[i].split("|")[1]
+              } catch (e: Throwable) { status.text = "فشل التشغيل: ${e.message}" }
+          }
+      
+          private fun wav(out: ShortArray, rate: Int): ByteArray {
+              val data = out.size * 2
+              val bb = ByteBuffer.allocate(44 + data).order(ByteOrder.LITTLE_ENDIAN)
+              bb.put("RIFF".toByteArray()); bb.putInt(36 + data); bb.put("WAVE".toByteArray())
+              bb.put("fmt ".toByteArray()); bb.putInt(16); bb.putShort(1); bb.putShort(1)
+              bb.putInt(rate); bb.putInt(rate * 2); bb.putShort(2); bb.putShort(16)
+              bb.put("data".toByteArray()); bb.putInt(data)
+              for (s in out) bb.putShort(s)
+              return bb.array()
+          }
+      
+          private fun shareIt() {
+              if (lastOut.isEmpty()) { Toast.makeText(this, "سجّل صوتك الأول", Toast.LENGTH_SHORT).show(); return }
+              val bytes = wav(lastOut, lastRate)
+              val name = "sada_" + System.currentTimeMillis() / 1000 + ".wav"
+              try {
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      val v = ContentValues().apply {
+                          put(MediaStore.Downloads.DISPLAY_NAME, name); put(MediaStore.Downloads.MIME_TYPE, "audio/wav")
+                          put(MediaStore.Downloads.RELATIVE_PATH, "Download/Sada")
+                      }
+                      val uri = contentResolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, v)!!
+                      contentResolver.openOutputStream(uri)!!.use { it.write(bytes) }
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "audio/wav"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                      startActivity(Intent.createChooser(i, "شارك صوتك"))
+                      Toast.makeText(this, "اتحفظ في Download/Sada", Toast.LENGTH_SHORT).show()
+                  } else {
+                      val f = File(getExternalFilesDir(null), name); f.writeBytes(bytes)
+                      Toast.makeText(this, "اتحفظ: " + f.absolutePath, Toast.LENGTH_LONG).show()
+                  }
+              } catch (e: Throwable) { Toast.makeText(this, "فشل الحفظ: ${e.message}", Toast.LENGTH_LONG).show() }
+          }
+      
+          override fun onDestroy() { super.onDestroy(); recording = false; track?.release() }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk Sada.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app02-sada --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app02-sada Sada.apk --repo $GITHUB_REPOSITORY --title 'صدى' --notes 'Voice effects studio (Arabic)'
