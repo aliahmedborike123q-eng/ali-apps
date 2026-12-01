@@ -1,0 +1,252 @@
+name: build-app07-still
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app07-still.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "StillChallenge"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.still"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.still"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.VIBRATE"/>
+      <application android:label="تحدي السكون" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0A1020" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#2DD4BF" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FFFFFF" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/still
+      cat > app/src/main/java/com/ali/still/Main.kt <<'EOF_6'
+      package com.ali.still
+      
+      import android.app.Activity
+      import android.content.Intent
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.hardware.Sensor
+      import android.hardware.SensorEvent
+      import android.hardware.SensorEventListener
+      import android.hardware.SensorManager
+      import android.os.Bundle
+      import android.os.Handler
+      import android.os.Looper
+      import android.os.Vibrator
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.EditText
+      import android.widget.LinearLayout
+      import android.widget.ProgressBar
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import kotlin.math.abs
+      import kotlin.math.sqrt
+      
+      class Main : Activity(), SensorEventListener {
+          private val BG = Color.parseColor("#0A1020")
+          private val CARD = Color.parseColor("#141C33")
+          private val TEAL = Color.parseColor("#2DD4BF")
+          private val ui = Handler(Looper.getMainLooper())
+          private lateinit var sm: SensorManager
+          private lateinit var big: TextView
+          private lateinit var state: TextView
+          private lateinit var meter: ProgressBar
+          private lateinit var startBtn: TextView
+          private lateinit var bestTv: TextView
+          private lateinit var rankTv: TextView
+          private lateinit var code: EditText
+          private lateinit var shareBtn: TextView
+          private val sens = ArrayList<TextView>()
+          private var level = 1
+          private val thr = floatArrayOf(0.5f, 0.3f, 0.17f)
+          private var phase = 0 // 0 idle, 1 countdown, 2 running
+          private var t0 = 0L
+          private var lp = 9.81f
+          private var ema = 0f
+          private var bad = 0
+          private var target = -1f
+          private var lastScore = 0f
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c); gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+          }
+      
+          private val loop = object : Runnable {
+              override fun run() {
+                  val now = System.currentTimeMillis()
+                  if (phase == 1) {
+                      val s = 3 - ((now - t0) / 1000).toInt()
+                      if (s <= 0) { phase = 2; t0 = now; ema = 0f; bad = 0; state.text = "ثابت... متتحركش" }
+                      else big.text = "$s"
+                  } else if (phase == 2) {
+                      val sec = (now - t0) / 1000f
+                      big.text = String.format("%.1f", sec)
+                      meter.progress = (ema / thr[level] * 100).toInt().coerceIn(0, 100)
+                      if (target > 0 && sec >= target && state.text.toString().indexOf("🏁") < 0) state.text = "🏁 كسرت رقم صاحبك! كمّل..."
+                  }
+                  if (phase != 0) ui.postDelayed(this, 50)
+              }
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              sm = getSystemService(SENSOR_SERVICE) as SensorManager
+              val sc = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              root.addView(tv("🧘 تحدي السكون", 30f, Color.WHITE, true).apply { gravity = Gravity.START })
+              root.addView(tv("امسك الموبايل ومتتحركش. الحساسات بتقيس أقل رعشة. اتحدى صحابك بكود رقمك.", 14f, Color.parseColor("#8A9BC4")).apply { gravity = Gravity.START; setPadding(0, dp(4), 0, dp(14)) })
+              val row = LinearLayout(this)
+              val ln = listOf("سهل", "عادي", "صعب")
+              for (i in ln.indices) {
+                  val t = tv(ln[i], 15f, Color.WHITE, true).apply { setPadding(dp(8), dp(10), dp(8), dp(10)); setOnClickListener { if (phase == 0) { level = i; mark() } } }
+                  sens.add(t); row.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+              }
+              root.addView(row)
+              val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(16), dp(30), dp(16), dp(30)); background = shape(CARD, 28) }
+              big = tv("0.0", 84f, TEAL, true)
+              state = tv("اضغط ابدأ وحط الموبايل في إيدك", 15f, Color.parseColor("#8A9BC4"))
+              meter = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { max = 100; progress = 0 }
+              box.addView(big); box.addView(state, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+              box.addView(meter, LinearLayout.LayoutParams(-1, dp(14)).apply { topMargin = dp(16) })
+              root.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(16) })
+              startBtn = tv("▶  ابدأ", 20f, Color.WHITE, true).apply { setPadding(dp(16), dp(16), dp(16), dp(16)); background = shape(Color.parseColor("#0D9488"), 20); setOnClickListener { begin() } }
+              root.addView(startBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              rankTv = tv("", 18f, Color.parseColor("#FDE68A"), true).apply { setPadding(0, dp(14), 0, 0) }
+              bestTv = tv("", 14f, Color.parseColor("#8A9BC4"))
+              root.addView(rankTv); root.addView(bestTv)
+              shareBtn = tv("📤 تحدّى صاحبك بنتيجتك", 16f, Color.WHITE, true).apply {
+                  setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(Color.parseColor("#6D28D9"), 18); visibility = View.GONE
+                  setOnClickListener {
+                      val c = "S" + (lastScore * 10).toInt()
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "ثبّتّ ${"%.1f".format(lastScore)} ثانية في تحدي السكون 🧘 اكسر رقمي! كود التحدي: $c\nhttps://github.com/aliahmedborike123q-eng/ali-apps/releases") }
+                      startActivity(Intent.createChooser(i, "تحدى صاحبك"))
+                  }
+              }
+              root.addView(shareBtn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+              code = EditText(this).apply {
+                  hint = "عندك كود تحدي من صاحبك؟ اكتبه هنا (مثال S153)"; setHintTextColor(Color.parseColor("#5B6B93")); setTextColor(Color.WHITE); textSize = 15f
+                  setSingleLine(true); setPadding(dp(16), dp(12), dp(16), dp(12)); background = shape(CARD, 16); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+              }
+              root.addView(code, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+              sc.addView(root); setContentView(sc)
+              mark(); best()
+          }
+      
+          private fun mark() { for (i in sens.indices) sens[i].background = shape(if (i == level) Color.parseColor("#0D9488") else CARD, 16) }
+          private fun best() {
+              val b = getSharedPreferences("s", 0).getFloat("best$level", 0f)
+              bestTv.text = "أفضل رقم لك (" + listOf("سهل", "عادي", "صعب")[level] + "): " + "%.1f".format(b) + " ثانية"
+          }
+      
+          override fun onResume() { super.onResume(); sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
+          override fun onPause() { super.onPause(); sm.unregisterListener(this); if (phase != 0) { phase = 0; ui.removeCallbacks(loop); state.text = "اتوقف. ابدأ تاني."; startBtn.visibility = View.VISIBLE } }
+          override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+      
+          override fun onSensorChanged(e: SensorEvent) {
+              val m = sqrt(e.values[0] * e.values[0] + e.values[1] * e.values[1] + e.values[2] * e.values[2])
+              lp = lp * 0.92f + m * 0.08f
+              val hp = abs(m - lp)
+              ema = ema * 0.9f + hp * 0.1f
+              if (phase == 2) {
+                  if (ema > thr[level]) bad++ else bad = 0
+                  if (bad >= 4) finishRun()
+              }
+          }
+      
+          private fun begin() {
+              val c = code.text.toString().trim().uppercase()
+              target = if (c.startsWith("S") && c.length > 1) (c.substring(1).toIntOrNull() ?: -1) / 10f else -1f
+              phase = 1; t0 = System.currentTimeMillis(); shareBtn.visibility = View.GONE; rankTv.text = ""
+              startBtn.visibility = View.GONE
+              state.text = "جهّز نفسك..."; meter.progress = 0
+              ui.removeCallbacks(loop); ui.post(loop)
+          }
+      
+          private fun finishRun() {
+              val sec = (System.currentTimeMillis() - t0) / 1000f
+              phase = 0; ui.removeCallbacks(loop)
+              try { (getSystemService(VIBRATOR_SERVICE) as Vibrator).vibrate(200) } catch (e: Throwable) {}
+              lastScore = sec
+              big.text = String.format("%.1f", sec)
+              val p = getSharedPreferences("s", 0)
+              val old = p.getFloat("best$level", 0f)
+              if (sec > old) p.edit().putFloat("best$level", sec).apply()
+              val rank = if (sec < 5) "🥶 متوتر" else if (sec < 12) "😌 هادي" else if (sec < 25) "🧠 حكيم" else if (sec < 50) "🧘 راهب" else "🏔️ جبل"
+              var s = "تحركت! "
+              if (target > 0) s += if (sec > target) "كسرت رقم صاحبك ✔ (${"%.1f".format(target)})" else "لسه مجبتش رقم صاحبك (${"%.1f".format(target)})"
+              state.text = s
+              rankTv.text = "رتبتك: $rank"
+              startBtn.text = "🔁 حاول تاني"; startBtn.visibility = View.VISIBLE
+              shareBtn.visibility = View.VISIBLE
+              meter.progress = 0
+              best()
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk StillChallenge.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app07-still --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app07-still StillChallenge.apk --repo $GITHUB_REPOSITORY --title 'تحدي السكون' --notes 'Stillness challenge (Arabic)'
