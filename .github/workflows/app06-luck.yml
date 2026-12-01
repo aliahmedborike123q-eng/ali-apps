@@ -1,0 +1,263 @@
+name: build-app06-luck
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app06-luck.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "LuckScanner"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.luck"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.luck"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.VIBRATE"/>
+      <application android:label="ماسح الحظ" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#06121C" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#22D3EE" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FFFFFF" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/luck
+      cat > app/src/main/java/com/ali/luck/Main.kt <<'EOF_6'
+      package com.ali.luck
+      
+      import android.app.Activity
+      import android.content.Context
+      import android.content.Intent
+      import android.graphics.Canvas
+      import android.graphics.Color
+      import android.graphics.Paint
+      import android.graphics.RectF
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.os.Vibrator
+      import android.view.Gravity
+      import android.view.MotionEvent
+      import android.view.View
+      import android.widget.EditText
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import java.util.Random
+      import kotlin.math.abs
+      import kotlin.math.cos
+      import kotlin.math.sin
+      
+      class Scan(c: Context) : View(c) {
+          var onDone: () -> Unit = {}
+          var accent = Color.parseColor("#22D3EE")
+          private var start = 0L
+          private var held = false
+          private var done = false
+          private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+          private val HOLD = 2600L
+      
+          fun reset() { held = false; done = false; invalidate() }
+      
+          override fun onTouchEvent(e: MotionEvent): Boolean {
+              when (e.action) {
+                  MotionEvent.ACTION_DOWN -> { held = true; done = false; start = System.currentTimeMillis(); invalidate() }
+                  MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> { if (!done) held = false; invalidate() }
+              }
+              return true
+          }
+      
+          override fun onDraw(cv: Canvas) {
+              val w = width.toFloat(); val h = height.toFloat()
+              val cx = w / 2; val cy = h / 2
+              val r = minOf(w, h) * 0.42f
+              val prog = if (held) ((System.currentTimeMillis() - start).toFloat() / HOLD).coerceIn(0f, 1f) else if (done) 1f else 0f
+              p.style = Paint.Style.FILL; p.color = Color.argb(30, Color.red(accent), Color.green(accent), Color.blue(accent))
+              cv.drawCircle(cx, cy, r, p)
+              p.style = Paint.Style.STROKE; p.strokeCap = Paint.Cap.ROUND
+              for (i in 1..9) {
+                  val rr = r * i / 10f
+                  p.strokeWidth = r * 0.035f
+                  p.color = Color.argb(if (held || done) 220 else 110, Color.red(accent), Color.green(accent), Color.blue(accent))
+                  val sweep = 220f + (i * 37 % 100)
+                  cv.drawArc(RectF(cx - rr, cy - rr, cx + rr, cy + rr), (i * 53 % 360).toFloat(), sweep, false, p)
+              }
+              p.strokeWidth = r * 0.06f; p.color = Color.WHITE
+              cv.drawArc(RectF(cx - r - 14, cy - r - 14, cx + r + 14, cy + r + 14), -90f, 360f * prog, false, p)
+              if (held && !done) {
+                  val y = cy - r + (2 * r) * (0.5f + 0.5f * sin((System.currentTimeMillis() - start) / 160.0).toFloat())
+                  p.strokeWidth = 6f; p.color = Color.WHITE
+                  cv.drawLine(cx - r, y, cx + r, y, p)
+              }
+              p.style = Paint.Style.FILL; p.color = Color.WHITE; p.textAlign = Paint.Align.CENTER; p.textSize = r * 0.16f
+              cv.drawText(if (done) "تم الفحص ✔" else if (held) "ابقى ضاغط..." else "ضع إصبعك هنا", cx, cy + r * 1.28f, p)
+              if (held && !done && prog >= 1f) { done = true; held = false; onDone() }
+              if (held) postInvalidateOnAnimation()
+          }
+      }
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#06121C")
+          private val CARD = Color.parseColor("#0F2433")
+          private val CY = Color.parseColor("#22D3EE")
+          private lateinit var scan: Scan
+          private lateinit var in1: EditText
+          private lateinit var in2: EditText
+          private lateinit var res: TextView
+          private lateinit var hintTv: TextView
+          private val tabs = ArrayList<TextView>()
+          private var mode = 0
+          private var lastShare = ""
+          private val rnd = Random()
+          private val advice = listOf(
+              "النهاردة قول «أيوه» لأول فرصة تيجيلك.", "حد قريب منك هيفرحك من غير ما تتوقع.", "متأجلش رسالة كنت ناوي تبعتها.",
+              "فلوس صغيرة راجعالك من حتة ناسيها.", "امشي 10 دقايق، هتلاقي فكرة حلوة.", "خد قرار كنت مأجله، توقيته مظبوط.",
+              "ابتسامتك النهاردة هتفتح لك باب.", "كلمة طيبة منك هتغير يوم حد.", "مصادفة حلوة مستنياك بعد العصر.",
+              "رتّب مكانك، حظك هيتحسن معاه.", "اسمع أغنية قديمة، هتفكرك بحاجة مهمة.", "متثقش في أول رأي، اسأل مرتين."
+          )
+          private val lieLines = listOf("الجهاز شاف نبضك بيزيد.", "الإصبع كان ثابت جداً.", "في ارتجاف خفيف في الضغطة.", "الحرارة طبيعية.", "الجهاز مش مقتنع للأسف.")
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+          private fun field(h: String) = EditText(this).apply {
+              hint = h; setHintTextColor(Color.parseColor("#5F7F94")); setTextColor(Color.WHITE); textSize = 17f; setSingleLine(true)
+              setPadding(dp(16), dp(12), dp(16), dp(12)); background = shape(CARD, 16); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              val sc = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              root.addView(tv("🔮 ماسح الحظ", 30f, Color.WHITE, true))
+              root.addView(tv("اضغط بإصبعك على الماسح وانتظر النتيجة. للتسلية فقط 😉", 14f, Color.parseColor("#7FA2B8")).apply { setPadding(0, dp(4), 0, dp(14)) })
+              val row = LinearLayout(this)
+              val names = listOf("🕵️ كاشف الكذب", "🍀 حظك", "💘 الحب")
+              for (i in names.indices) {
+                  val t = tv(names[i], 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(dp(8), dp(12), dp(8), dp(12)); setOnClickListener { mode = i; layoutMode() } }
+                  tabs.add(t); row.addView(t, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+              }
+              root.addView(row)
+              in1 = field(""); in2 = field("")
+              root.addView(in1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              root.addView(in2, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+              scan = Scan(this)
+              scan.onDone = { finish2() }
+              root.addView(scan, LinearLayout.LayoutParams(-1, dp(330)).apply { topMargin = dp(10) })
+              res = tv("", 20f, Color.WHITE, true).apply { gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(16), dp(18), dp(16), dp(18)); background = shape(CARD, 20); visibility = View.GONE }
+              root.addView(res, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+              hintTv = tv("📤 شارك النتيجة", 16f, Color.WHITE, true).apply {
+                  gravity = Gravity.CENTER; setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(Color.parseColor("#0891B2"), 18); visibility = View.GONE
+                  setOnClickListener {
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, lastShare + "\nhttps://github.com/aliahmedborike123q-eng/ali-apps/releases") }
+                      startActivity(Intent.createChooser(i, "شارك"))
+                  }
+              }
+              root.addView(hintTv, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+              sc.addView(root); setContentView(sc)
+              layoutMode()
+          }
+      
+          private fun layoutMode() {
+              for (i in tabs.indices) tabs[i].background = shape(if (i == mode) Color.parseColor("#0891B2") else CARD, 18)
+              in1.setText(""); in2.setText("")
+              when (mode) {
+                  0 -> { in1.hint = "اكتب الجملة اللي عايز تختبرها (اختياري)"; in2.visibility = View.GONE }
+                  1 -> { in1.hint = "اسمك"; in2.visibility = View.GONE }
+                  else -> { in1.hint = "اسمك"; in2.hint = "اسم الشخص التاني"; in2.visibility = View.VISIBLE }
+              }
+              res.visibility = View.GONE; hintTv.visibility = View.GONE
+              scan.reset()
+          }
+      
+          private fun finish2() {
+              try { (getSystemService(VIBRATOR_SERVICE) as Vibrator).vibrate(120) } catch (e: Throwable) {}
+              val a = in1.text.toString().trim(); val b2 = in2.text.toString().trim()
+              val text: String
+              when (mode) {
+                  0 -> {
+                      val truth = rnd.nextInt(100)
+                      val say = if (a.isEmpty()) "" else "«$a»\n"
+                      text = say + (if (truth >= 50) "✅ صادق بنسبة $truth%" else "🚨 كاذب! نسبة الصدق $truth% فقط") + "\n" + lieLines[rnd.nextInt(lieLines.size)]
+                  }
+                  1 -> {
+                      val day = System.currentTimeMillis() / 86400000L
+                      val r = Random(day * 31 + a.hashCode())
+                      val pct = 40 + r.nextInt(60)
+                      text = (if (a.isEmpty()) "" else "$a\n") + "🍀 حظك النهاردة $pct%\nرقمك المحظوظ: ${1 + r.nextInt(99)}\n" + advice[r.nextInt(advice.size)]
+                  }
+                  else -> {
+                      val names = listOf(a, b2).sorted()
+                      val r = Random((names[0] + "|" + names[1]).hashCode().toLong())
+                      val pct = 45 + r.nextInt(55)
+                      text = (if (a.isEmpty() || b2.isEmpty()) "اكتب الاسمين الأول 😉" else "$a 💘 $b2\nنسبة التوافق $pct%")
+                  }
+              }
+              lastShare = text + "\n(ماسح الحظ)"
+              res.text = text; res.visibility = View.VISIBLE; hintTv.visibility = View.VISIBLE
+              scan.postDelayed({ scan.reset() }, 600)
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk LuckScanner.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app06-luck --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app06-luck LuckScanner.apk --repo $GITHUB_REPOSITORY --title 'ماسح الحظ' --notes 'Luck scanner (Arabic)'
