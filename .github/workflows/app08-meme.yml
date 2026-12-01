@@ -1,0 +1,323 @@
+name: build-app08-meme
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app08-meme.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "MemeFactory"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.meme"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.meme"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="مصنع الميمز" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#120C1F" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#7C3AED" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FDE047" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/meme
+      cat > app/src/main/java/com/ali/meme/Main.kt <<'EOF_6'
+      package com.ali.meme
+      
+      import android.app.Activity
+      import android.content.ContentValues
+      import android.content.Context
+      import android.content.Intent
+      import android.graphics.Bitmap
+      import android.graphics.BitmapFactory
+      import android.graphics.Canvas
+      import android.graphics.Color
+      import android.graphics.LinearGradient
+      import android.graphics.Paint
+      import android.graphics.Rect
+      import android.graphics.Shader
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Build
+      import android.os.Bundle
+      import android.provider.MediaStore
+      import android.text.Editable
+      import android.text.Layout
+      import android.text.StaticLayout
+      import android.text.TextPaint
+      import android.text.TextWatcher
+      import android.view.Gravity
+      import android.view.MotionEvent
+      import android.view.View
+      import android.widget.EditText
+      import android.widget.HorizontalScrollView
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.SeekBar
+      import android.widget.TextView
+      import android.widget.Toast
+      import java.util.Random
+      
+      class Sticker(val e: String, var x: Float, var y: Float)
+      
+      class MemeView(c: Context) : View(c) {
+          var bmp: Bitmap? = null
+          var bg = 0
+          var top = ""
+          var bottom = ""
+          var scale = 1f
+          var style = 0
+          val stickers = ArrayList<Sticker>()
+          private var sel: Sticker? = null
+          private val bgs = listOf(
+              intArrayOf(Color.parseColor("#7C5CFF"), Color.parseColor("#22D3EE")),
+              intArrayOf(Color.parseColor("#FF3D81"), Color.parseColor("#FF9F43")),
+              intArrayOf(Color.parseColor("#111827"), Color.parseColor("#374151")),
+              intArrayOf(Color.parseColor("#16A34A"), Color.parseColor("#FDE047")),
+              intArrayOf(Color.parseColor("#F8FAFC"), Color.parseColor("#CBD5E1"))
+          )
+          private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+      
+          fun nextBg() { bmp = null; bg = (bg + 1) % bgs.size; invalidate() }
+      
+          private fun caption(cv: Canvas, t: String, w: Float, h: Float, atTop: Boolean) {
+              if (t.isEmpty()) return
+              val size = w * 0.085f * scale
+              val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = Typeface.DEFAULT_BOLD }
+              val width = (w * 0.92f).toInt()
+              val fill = TextPaint(tp).apply { color = if (style == 1) Color.parseColor("#FFE14D") else Color.WHITE }
+              val stroke = TextPaint(tp).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = size * 0.16f; strokeJoin = Paint.Join.ROUND }
+              val l1 = StaticLayout.Builder.obtain(t, 0, t.length, fill, width).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+              val l2 = StaticLayout.Builder.obtain(t, 0, t.length, stroke, width).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
+              val y = if (atTop) w * 0.03f else h - l1.height - w * 0.03f
+              cv.save(); cv.translate(w * 0.04f, y)
+              if (style == 2) { p.style = Paint.Style.FILL; p.color = Color.argb(190, 0, 0, 0); cv.drawRoundRect(-10f, -6f, width + 10f, l1.height + 6f, 18f, 18f, p) }
+              else l2.draw(cv)
+              l1.draw(cv)
+              cv.restore()
+          }
+      
+          fun render(cv: Canvas, w: Float, h: Float) {
+              val b = bmp
+              if (b == null) {
+                  val col = bgs[bg]
+                  p.shader = LinearGradient(0f, 0f, w, h, col[0], col[1], Shader.TileMode.CLAMP)
+                  cv.drawRect(0f, 0f, w, h, p); p.shader = null
+              } else {
+                  val s = maxOf(w / b.width, h / b.height)
+                  val sw = b.width * s; val sh = b.height * s
+                  cv.drawBitmap(b, null, android.graphics.RectF((w - sw) / 2, (h - sh) / 2, (w + sw) / 2, (h + sh) / 2), null)
+              }
+              caption(cv, top, w, h, true)
+              caption(cv, bottom, w, h, false)
+              p.style = Paint.Style.FILL; p.textAlign = Paint.Align.CENTER; p.textSize = w * 0.18f; p.color = Color.WHITE
+              for (s in stickers) cv.drawText(s.e, s.x * w, s.y * h + w * 0.06f, p)
+          }
+      
+          override fun onDraw(cv: Canvas) { render(cv, width.toFloat(), height.toFloat()) }
+      
+          override fun onTouchEvent(e: MotionEvent): Boolean {
+              val nx = e.x / width; val ny = e.y / height
+              when (e.action) {
+                  MotionEvent.ACTION_DOWN -> {
+                      sel = stickers.lastOrNull { Math.abs(it.x - nx) < 0.12f && Math.abs(it.y - ny) < 0.12f }
+                      parent.requestDisallowInterceptTouchEvent(sel != null)
+                  }
+                  MotionEvent.ACTION_MOVE -> sel?.let { it.x = nx.coerceIn(0f, 1f); it.y = ny.coerceIn(0f, 1f); invalidate() }
+                  MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> sel = null
+              }
+              return true
+          }
+      }
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#120C1F")
+          private val CARD = Color.parseColor("#201633")
+          private lateinit var meme: MemeView
+          private lateinit var topIn: EditText
+          private lateinit var botIn: EditText
+          private val rnd = Random()
+          private val ideas = listOf(
+              "لما تقول خمس دقايق وتنام|وتصحى الضهر",
+              "أنا: هنام بدري النهاردة|الساعة 4 الفجر: لسه صاحي",
+              "لما الواي فاي يفصل|في أحلى جزء في الفيلم",
+              "حد: عامل إيه؟|أنا: الحمد لله (من جوا: 😵)",
+              "لما تفتح التلاجة للمرة العاشرة|وتتوقع حاجة جديدة",
+              "لما المدرس يقول|هنراجع الأول بسرعة",
+              "الشاحن: مش هشحن|الموبايل على 1% وبيرن",
+              "أنا بعد ما قلت مفيش مشكلة|المشكلة: موجودة",
+              "لما تحس إنك فاهم الدرس|وتفتح أول سؤال",
+              "وصلت متأخر ببساطة|والكل شافني",
+              "لما ماما تقول تعالى كده|وانت عارف إنك في مصيبة",
+              "الراتب في أول اليوم|الراتب في ثالث يوم"
+          )
+          private val emojis = listOf("😂", "🔥", "💀", "😎", "🤡", "🥲", "👀", "🙏", "💯", "😭", "🤯", "👑")
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun chip(t: String, onClick: () -> Unit) = TextView(this).apply {
+              text = t; textSize = 15f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+              setPadding(dp(14), dp(12), dp(14), dp(12)); background = shape(CARD, 16); setOnClickListener { onClick() }
+          }
+          private fun field(h: String) = EditText(this).apply {
+              hint = h; setHintTextColor(Color.parseColor("#7F72A6")); setTextColor(Color.WHITE); textSize = 17f
+              setPadding(dp(16), dp(12), dp(16), dp(12)); background = shape(CARD, 16); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              val sc = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(16), dp(36)) }
+              root.addView(TextView(this).apply { text = "😂 مصنع الميمز"; textSize = 28f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD })
+              meme = MemeView(this)
+              val side = resources.displayMetrics.widthPixels - dp(32)
+              root.addView(meme, LinearLayout.LayoutParams(side, side).apply { topMargin = dp(12) })
+              topIn = field("الكلام اللي فوق"); botIn = field("الكلام اللي تحت")
+              root.addView(topIn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+              root.addView(botIn, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+              val tw = object : TextWatcher {
+                  override fun afterTextChanged(s: Editable?) { meme.top = topIn.text.toString(); meme.bottom = botIn.text.toString(); meme.invalidate() }
+                  override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                  override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+              }
+              topIn.addTextChangedListener(tw); botIn.addTextChangedListener(tw)
+      
+              val hs = HorizontalScrollView(this)
+              val row = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+              val actions = listOf<Pair<String, () -> Unit>>(
+                  "🖼 صورة" to { pickImage() },
+                  "🎨 خلفية" to { meme.nextBg() },
+                  "🎲 فكرة" to { idea() },
+                  "Aa ستايل" to { meme.style = (meme.style + 1) % 3; meme.invalidate() },
+                  "🧹 مسح الملصقات" to { meme.stickers.clear(); meme.invalidate() }
+              )
+              for (a in actions) row.addView(chip(a.first, a.second), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              hs.addView(row)
+              root.addView(hs, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+      
+              root.addView(TextView(this).apply { text = "حجم الكلام"; textSize = 13f; setTextColor(Color.parseColor("#B7A9D6")); setPadding(0, dp(12), 0, 0) })
+              val sb = SeekBar(this).apply { max = 100; progress = 50 }
+              sb.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                  override fun onProgressChanged(s: SeekBar?, v: Int, u: Boolean) { meme.scale = 0.6f + v / 100f; meme.invalidate() }
+                  override fun onStartTrackingTouch(s: SeekBar?) {}
+                  override fun onStopTrackingTouch(s: SeekBar?) {}
+              })
+              root.addView(sb)
+      
+              root.addView(TextView(this).apply { text = "ملصقات (اسحبها بإصبعك على الصورة)"; textSize = 13f; setTextColor(Color.parseColor("#B7A9D6")); setPadding(0, dp(8), 0, dp(4)) })
+              val hs2 = HorizontalScrollView(this)
+              val row2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
+              for (e in emojis) row2.addView(chip(e) { meme.stickers.add(Sticker(e, 0.5f, 0.5f)); meme.invalidate() }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              hs2.addView(row2); root.addView(hs2)
+      
+              root.addView(TextView(this).apply {
+                  text = "📤 احفظ وشارك"; textSize = 18f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+                  setPadding(dp(16), dp(16), dp(16), dp(16)); background = shape(Color.parseColor("#7C3AED"), 20); setOnClickListener { share() }
+              }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+              sc.addView(root); setContentView(sc)
+              idea()
+          }
+      
+          private fun idea() {
+              val s = ideas[rnd.nextInt(ideas.size)].split("|")
+              topIn.setText(s[0]); botIn.setText(s[1])
+          }
+      
+          private fun pickImage() {
+              val i = Intent(Intent.ACTION_GET_CONTENT).apply { type = "image/*" }
+              startActivityForResult(Intent.createChooser(i, "اختار صورة"), 5)
+          }
+      
+          override fun onActivityResult(rc: Int, res: Int, data: Intent?) {
+              super.onActivityResult(rc, res, data)
+              if (rc == 5 && res == RESULT_OK && data?.data != null) {
+                  try {
+                      val o = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                      contentResolver.openInputStream(data.data!!)!!.use { BitmapFactory.decodeStream(it, null, o) }
+                      var ss = 1
+                      while (o.outWidth / ss > 1600 || o.outHeight / ss > 1600) ss *= 2
+                      val o2 = BitmapFactory.Options().apply { inSampleSize = ss }
+                      meme.bmp = contentResolver.openInputStream(data.data!!)!!.use { BitmapFactory.decodeStream(it, null, o2) }
+                      meme.invalidate()
+                  } catch (e: Throwable) { Toast.makeText(this, "مقدرتش أفتح الصورة", Toast.LENGTH_SHORT).show() }
+              }
+          }
+      
+          private fun share() {
+              val bm = Bitmap.createBitmap(1080, 1080, Bitmap.Config.ARGB_8888)
+              meme.render(Canvas(bm), 1080f, 1080f)
+              try {
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      val v = ContentValues().apply {
+                          put(MediaStore.Images.Media.DISPLAY_NAME, "meme_" + System.currentTimeMillis() / 1000 + ".png")
+                          put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                          put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Memes")
+                      }
+                      val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+                      contentResolver.openOutputStream(uri)!!.use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                      startActivity(Intent.createChooser(i, "شارك الميم"))
+                  } else Toast.makeText(this, "الحفظ محتاج أندرويد 10 أو أحدث", Toast.LENGTH_LONG).show()
+              } catch (e: Throwable) { Toast.makeText(this, "فشل الحفظ: ${e.message}", Toast.LENGTH_LONG).show() }
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk MemeFactory.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app08-meme --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app08-meme MemeFactory.apk --repo $GITHUB_REPOSITORY --title 'مصنع الميمز' --notes 'Arabic meme maker'
