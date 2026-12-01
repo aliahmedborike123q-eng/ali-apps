@@ -1,0 +1,281 @@
+name: build-app04-sixty
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app04-sixty.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "Sixty"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.sixty"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.sixty"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="تحدي الـ60 ثانية" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0B1220" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#10D9A0" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FFC93C" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/sixty
+      cat > app/src/main/java/com/ali/sixty/Main.kt <<'EOF_6'
+      package com.ali.sixty
+      
+      import android.app.Activity
+      import android.content.Intent
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.os.Handler
+      import android.os.Looper
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.Button
+      import android.widget.LinearLayout
+      import android.widget.TextView
+      import java.util.Random
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#0B1220")
+          private val CARD = Color.parseColor("#17233B")
+          private val GRN = Color.parseColor("#10D9A0")
+          private val YEL = Color.parseColor("#FFC93C")
+          private val TXT = Color.WHITE
+          private val SUB = Color.parseColor("#8FA3C7")
+          private val rnd = Random()
+          private val ui = Handler(Looper.getMainLooper())
+          private lateinit var area: LinearLayout
+          private lateinit var scoreTv: TextView
+          private lateinit var timeTv: TextView
+          private lateinit var info: TextView
+          private var score = 0
+          private var streak = 0
+          private var left = 60000L
+          private var running = false
+          private val colorNames = listOf("أحمر", "أزرق", "أخضر", "أصفر", "بنفسجي", "برتقالي")
+          private val colorVals = listOf("#F44336", "#2196F3", "#4CAF50", "#FFC107", "#B35CFF", "#FF9800")
+          private val pairs = listOf("😀" to "😃", "🐶" to "🐕", "🍎" to "🍅", "🌕" to "🌝", "⭐" to "🌟", "😡" to "😠", "🐱" to "🐈", "🔴" to "🟠")
+      
+          private val tick = object : Runnable {
+              override fun run() {
+                  if (!running) return
+                  left -= 100
+                  timeTv.text = "⏱ " + (left / 1000 + 1).coerceAtMost(60) + "ث"
+                  if (left <= 0) { end(); return }
+                  ui.postDelayed(this, 100)
+              }
+          }
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c); gravity = Gravity.CENTER
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              window.navigationBarColor = BG
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(BG); setPadding(dp(18), dp(40), dp(18), dp(24)); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val top = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL }
+              scoreTv = tv("⭐ 0", 22f, YEL, true)
+              timeTv = tv("⏱ 60ث", 22f, GRN, true)
+              top.addView(scoreTv, LinearLayout.LayoutParams(0, -2, 1f))
+              top.addView(timeTv, LinearLayout.LayoutParams(0, -2, 1f))
+              root.addView(top)
+              info = tv("", 14f, SUB).apply { setPadding(0, dp(6), 0, dp(10)) }
+              root.addView(info)
+              area = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER; setPadding(dp(14), dp(14), dp(14), dp(14)); background = shape(CARD, 26) }
+              root.addView(area, LinearLayout.LayoutParams(-1, 0, 1f))
+              setContentView(root)
+              home()
+          }
+      
+          private fun bigBtn(t: String, c: Int, f: () -> Unit) = Button(this).apply {
+              text = t; textSize = 20f; isAllCaps = false; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+              background = shape(c, 20); setOnClickListener { f() }
+          }
+      
+          private fun home() {
+              running = false; ui.removeCallbacks(tick)
+              val best = getSharedPreferences("s", 0).getInt("best", 0)
+              area.removeAllViews()
+              area.addView(tv("⚡", 60f, TXT))
+              area.addView(tv("تحدي الـ60 ثانية", 30f, TXT, true))
+              area.addView(tv("حساب، ألوان، عدّ، وإيموجي مختلف. كل إجابة صح بتكسبك نقط، والخطأ بيقطع السلسلة. معاك دقيقة واحدة.", 15f, SUB).apply { setPadding(0, dp(10), 0, dp(20)) })
+              area.addView(tv("أعلى نتيجة: $best", 18f, YEL, true).apply { setPadding(0, 0, 0, dp(20)) })
+              area.addView(bigBtn("ابدأ التحدي", GRN.let { Color.parseColor("#0FA37F") }) { start() }, LinearLayout.LayoutParams(-1, dp(64)))
+          }
+      
+          private fun start() {
+              score = 0; streak = 0; left = 60000; running = true
+              scoreTv.text = "⭐ 0"
+              ui.removeCallbacks(tick); ui.postDelayed(tick, 100)
+              next()
+          }
+      
+          private fun answer(ok: Boolean) {
+              if (!running) return
+              if (ok) { streak++; score += 10 + minOf(streak, 10) * 2; info.text = "✔ صح!  سلسلة x$streak"; info.setTextColor(GRN) }
+              else { streak = 0; score = maxOf(0, score - 5); left -= 1500; info.text = "✖ غلط  (-1.5 ثانية)"; info.setTextColor(Color.parseColor("#FF5C70")) }
+              scoreTv.text = "⭐ $score"
+              next()
+          }
+      
+          private fun options(labels: List<String>, correct: Int) {
+              val row1 = LinearLayout(this); val row2 = LinearLayout(this)
+              for (i in labels.indices) {
+                  val b = bigBtn(labels[i], Color.parseColor("#2B3E66")) { answer(i == correct) }
+                  (if (i < 2) row1 else row2).addView(b, LinearLayout.LayoutParams(0, dp(72), 1f).apply { setMargins(dp(5), dp(5), dp(5), dp(5)) })
+              }
+              area.addView(row1, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(20) })
+              area.addView(row2, LinearLayout.LayoutParams(-1, -2))
+          }
+      
+          private fun next() {
+              if (!running) return
+              area.removeAllViews()
+              when (rnd.nextInt(4)) {
+                  0 -> math()
+                  1 -> stroop()
+                  2 -> odd()
+                  else -> count()
+              }
+          }
+      
+          private fun math() {
+              val a = 2 + rnd.nextInt(11); val b = 2 + rnd.nextInt(11)
+              val op = rnd.nextInt(3)
+              val ans = when (op) { 0 -> a + b; 1 -> a - b; else -> a * b }
+              val sym = when (op) { 0 -> "+"; 1 -> "−"; else -> "×" }
+              area.addView(tv("احسب بسرعة", 14f, SUB))
+              area.addView(tv("$a $sym $b = ؟", 44f, TXT, true).apply { setPadding(0, dp(10), 0, 0) })
+              val set = LinkedHashSet<Int>(); set.add(ans)
+              while (set.size < 4) set.add(ans + rnd.nextInt(11) - 5)
+              val l = set.toMutableList(); l.shuffle(rnd)
+              options(l.map { it.toString() }, l.indexOf(ans))
+          }
+      
+          private fun stroop() {
+              val w = rnd.nextInt(6); var k = rnd.nextInt(6); if (k == w) k = (k + 1) % 6
+              area.addView(tv("اختار لون الخط، مش الكلمة", 14f, SUB))
+              area.addView(tv(colorNames[w], 48f, Color.parseColor(colorVals[k]), true).apply { setPadding(0, dp(10), 0, 0) })
+              val idx = LinkedHashSet<Int>(); idx.add(k)
+              while (idx.size < 4) idx.add(rnd.nextInt(6))
+              val l = idx.toMutableList(); l.shuffle(rnd)
+              options(l.map { colorNames[it] }, l.indexOf(k))
+          }
+      
+          private fun odd() {
+              val p = pairs[rnd.nextInt(pairs.size)]
+              val pos = rnd.nextInt(16)
+              area.addView(tv("لاقي الإيموجي المختلف", 14f, SUB).apply { setPadding(0, 0, 0, dp(10)) })
+              for (r in 0 until 4) {
+                  val row = LinearLayout(this)
+                  for (c in 0 until 4) {
+                      val i = r * 4 + c
+                      val t = tv(if (i == pos) p.second else p.first, 34f, TXT).apply { setOnClickListener { answer(i == pos) } }
+                      row.addView(t, LinearLayout.LayoutParams(0, dp(66), 1f))
+                  }
+                  area.addView(row, LinearLayout.LayoutParams(-1, -2))
+              }
+          }
+      
+          private fun count() {
+              val n = 3 + rnd.nextInt(10)
+              val e = listOf("🍎", "⭐", "🐟", "🎈")[rnd.nextInt(4)]
+              area.addView(tv("عدّ بسرعة", 14f, SUB))
+              area.addView(tv((1..n).joinToString(" ") { e }, 30f, TXT).apply { setPadding(0, dp(10), 0, 0) })
+              val set = LinkedHashSet<Int>(); set.add(n)
+              while (set.size < 4) { val v = n + rnd.nextInt(7) - 3; if (v >= 1) set.add(v) }
+              val l = set.toMutableList(); l.shuffle(rnd)
+              options(l.map { it.toString() }, l.indexOf(n))
+          }
+      
+          private fun end() {
+              running = false; ui.removeCallbacks(tick)
+              val p = getSharedPreferences("s", 0)
+              val best = p.getInt("best", 0)
+              val newBest = score > best
+              if (newBest) p.edit().putInt("best", score).apply()
+              timeTv.text = "⏱ 0ث"
+              area.removeAllViews()
+              area.addView(tv(if (newBest) "🏆 رقم قياسي جديد!" else "⏰ انتهى الوقت", 24f, YEL, true))
+              area.addView(tv("$score", 72f, TXT, true).apply { setPadding(0, dp(8), 0, dp(4)) })
+              area.addView(tv("أعلى نتيجة: " + maxOf(best, score), 16f, SUB).apply { setPadding(0, 0, 0, dp(24)) })
+              area.addView(bigBtn("العب تاني", Color.parseColor("#0FA37F")) { start() }, LinearLayout.LayoutParams(-1, dp(60)).apply { bottomMargin = dp(12) })
+              area.addView(bigBtn("📤 تحدّى صاحبك", Color.parseColor("#6C4DFF")) {
+                  val i = Intent(Intent.ACTION_SEND).apply {
+                      type = "text/plain"
+                      putExtra(Intent.EXTRA_TEXT, "جبت $score نقطة في تحدي الـ60 ثانية ⚡ تقدر تكسرني؟\nhttps://github.com/aliahmedborike123q-eng/ali-apps/releases")
+                  }
+                  startActivity(Intent.createChooser(i, "شارك نتيجتك"))
+              }, LinearLayout.LayoutParams(-1, dp(60)))
+          }
+      
+          override fun onPause() { super.onPause(); if (running) { running = false; ui.removeCallbacks(tick); home() } }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk Sixty.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app04-sixty --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app04-sixty Sixty.apk --repo $GITHUB_REPOSITORY --title 'تحدي الـ60 ثانية' --notes '60 second challenge game (Arabic)'
