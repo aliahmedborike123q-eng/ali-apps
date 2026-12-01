@@ -1,0 +1,278 @@
+name: build-app03-dreams
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app03-dreams.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "DreamCanvas"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.dreams"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.dreams"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="لوحة الأحلام" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0A0619" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#7C5CFF" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#22D3EE" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/dreams
+      cat > app/src/main/java/com/ali/dreams/Main.kt <<'EOF_6'
+      package com.ali.dreams
+      
+      import android.app.Activity
+      import android.content.ContentValues
+      import android.content.Context
+      import android.content.Intent
+      import android.graphics.Bitmap
+      import android.graphics.Canvas
+      import android.graphics.Color
+      import android.graphics.Paint
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.hardware.Sensor
+      import android.hardware.SensorEvent
+      import android.hardware.SensorEventListener
+      import android.hardware.SensorManager
+      import android.os.Build
+      import android.os.Bundle
+      import android.provider.MediaStore
+      import android.view.Gravity
+      import android.view.MotionEvent
+      import android.view.View
+      import android.widget.FrameLayout
+      import android.widget.LinearLayout
+      import android.widget.TextView
+      import android.widget.Toast
+      import java.util.Random
+      import kotlin.math.PI
+      import kotlin.math.atan2
+      import kotlin.math.cos
+      import kotlin.math.hypot
+      import kotlin.math.sin
+      
+      class Art(c: Context) : View(c) {
+          private val N = 1100
+          private val px = FloatArray(N); private val py = FloatArray(N)
+          private val vx = FloatArray(N); private val vy = FloatArray(N)
+          private val life = FloatArray(N); private val hue = FloatArray(N)
+          private var next = 0
+          private val rnd = Random()
+          private var bmp: Bitmap? = null
+          private var bc: Canvas? = null
+          private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+          private val fade = Paint()
+          private val hsv = FloatArray(3)
+          var palette = 0
+          var swirl = false
+          var gx = 0f; var gy = 0f
+          private var tx = -1f; private var ty = -1f
+          private var t = 0f
+      
+          override fun onSizeChanged(w: Int, h: Int, ow: Int, oh: Int) {
+              if (w > 0 && h > 0) {
+                  bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+                  bc = Canvas(bmp!!)
+                  bc!!.drawColor(Color.parseColor("#0A0619"))
+              }
+          }
+      
+          private fun pickHue(): Float = when (palette) {
+              0 -> rnd.nextFloat() * 50f
+              1 -> 170f + rnd.nextFloat() * 80f
+              2 -> 270f + rnd.nextFloat() * 70f
+              else -> rnd.nextFloat() * 360f
+          }
+      
+          private fun emit(x: Float, y: Float, power: Float) {
+              val i = next; next = (next + 1) % N
+              val a = rnd.nextFloat() * 2f * PI.toFloat()
+              val s = (0.5f + rnd.nextFloat()) * power
+              px[i] = x; py[i] = y; vx[i] = cos(a) * s; vy[i] = sin(a) * s
+              life[i] = 1f; hue[i] = pickHue()
+          }
+      
+          fun clear() { bc?.drawColor(Color.parseColor("#0A0619")); for (i in 0 until N) life[i] = 0f }
+          fun bitmap(): Bitmap? = bmp
+      
+          override fun onTouchEvent(e: MotionEvent): Boolean {
+              when (e.action) {
+                  MotionEvent.ACTION_DOWN, MotionEvent.ACTION_MOVE -> { tx = e.x; ty = e.y; for (k in 0 until 7) emit(e.x, e.y, 5f) }
+                  else -> { tx = -1f; ty = -1f }
+              }
+              return true
+          }
+      
+          override fun onDraw(cv: Canvas) {
+              val b = bmp ?: return
+              val c = bc ?: return
+              t += 0.02f
+              fade.color = Color.argb(26, 10, 6, 25)
+              c.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fade)
+              if (tx < 0) {
+                  val cx = width / 2f + cos(t * 1.3f) * width * 0.32f
+                  val cy = height / 2f + sin(t * 1.9f) * height * 0.25f
+                  for (k in 0 until 2) emit(cx, cy, 2.2f)
+              }
+              for (i in 0 until N) {
+                  if (life[i] <= 0f) continue
+                  if (swirl && tx >= 0) {
+                      val dx = tx - px[i]; val dy = ty - py[i]
+                      val d = hypot(dx, dy) + 20f
+                      vx[i] += (dx / d) * 0.35f - (dy / d) * 0.5f
+                      vy[i] += (dy / d) * 0.35f + (dx / d) * 0.5f
+                  }
+                  vx[i] += gx; vy[i] += gy
+                  vx[i] *= 0.985f; vy[i] *= 0.985f
+                  px[i] += vx[i]; py[i] += vy[i]
+                  life[i] -= 0.006f
+                  if (px[i] < 0 || px[i] > width) { vx[i] = -vx[i] * 0.8f; px[i] = px[i].coerceIn(0f, width.toFloat()) }
+                  if (py[i] < 0 || py[i] > height) { vy[i] = -vy[i] * 0.8f; py[i] = py[i].coerceIn(0f, height.toFloat()) }
+                  hsv[0] = hue[i]; hsv[1] = 0.75f; hsv[2] = 1f
+                  paint.color = Color.HSVToColor((life[i].coerceIn(0f, 1f) * 255).toInt(), hsv)
+                  c.drawCircle(px[i], py[i], 2f + life[i] * 5f, paint)
+              }
+              cv.drawBitmap(b, 0f, 0f, null)
+              postInvalidateOnAnimation()
+          }
+      }
+      
+      class Main : Activity(), SensorEventListener {
+          private lateinit var art: Art
+          private lateinit var sm: SensorManager
+          private val names = listOf("🔥 غروب", "🌊 محيط", "💜 نيون", "🌈 ألوان")
+          private val chips = ArrayList<TextView>()
+          private lateinit var swirlChip: TextView
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+      
+          private fun chip(t: String, onClick: () -> Unit) = TextView(this).apply {
+              text = t; textSize = 14f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+              setPadding(dp(14), dp(10), dp(14), dp(10)); setOnClickListener { onClick() }
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = Color.parseColor("#0A0619")
+              window.navigationBarColor = Color.parseColor("#0A0619")
+              sm = getSystemService(SENSOR_SERVICE) as SensorManager
+              val root = FrameLayout(this).apply { setBackgroundColor(Color.parseColor("#0A0619")); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              art = Art(this)
+              root.addView(art, FrameLayout.LayoutParams(-1, -1))
+              val title = TextView(this).apply {
+                  text = "✨ لوحة الأحلام"; textSize = 22f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD
+                  setPadding(dp(20), dp(40), dp(20), 0)
+              }
+              root.addView(title, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+              val hint = TextView(this).apply { text = "المس الشاشة وارسم، وميّل الموبايل عشان الجسيمات تتحرك"; textSize = 12f; setTextColor(Color.parseColor("#B7A9D6")); setPadding(dp(20), dp(76), dp(20), 0) }
+              root.addView(hint, FrameLayout.LayoutParams(-2, -2, Gravity.TOP or Gravity.START))
+      
+              val bar = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(8), dp(8), dp(8), dp(8)) }
+              val bar2 = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER; setPadding(dp(8), 0, dp(8), dp(8)) }
+              for (i in names.indices) {
+                  val c = chip(names[i]) { art.palette = i; mark() }
+                  chips.add(c); bar.addView(c, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              }
+              swirlChip = chip("🌀 دوامة") { art.swirl = !art.swirl; mark() }
+              bar2.addView(swirlChip, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              bar2.addView(chip("🧹 مسح") { art.clear() }.apply { background = shape(Color.parseColor("#3A2562"), 22) }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              bar2.addView(chip("📤 حفظ ومشاركة") { saveShare() }.apply { background = shape(Color.parseColor("#7C5CFF"), 22) }, LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
+              val col = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              col.addView(bar); col.addView(bar2)
+              root.addView(col, FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM).apply { bottomMargin = dp(20) })
+              setContentView(root)
+              mark()
+          }
+      
+          private fun mark() {
+              for (i in chips.indices) chips[i].background = shape(if (i == art.palette) Color.parseColor("#7C5CFF") else Color.parseColor("#2A1F4A"), 22)
+              swirlChip.background = shape(if (art.swirl) Color.parseColor("#7C5CFF") else Color.parseColor("#2A1F4A"), 22)
+          }
+      
+          override fun onResume() { super.onResume(); sm.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)?.let { sm.registerListener(this, it, SensorManager.SENSOR_DELAY_GAME) } }
+          override fun onPause() { super.onPause(); sm.unregisterListener(this) }
+          override fun onAccuracyChanged(s: Sensor?, a: Int) {}
+          override fun onSensorChanged(e: SensorEvent) { art.gx = -e.values[0] * 0.035f; art.gy = e.values[1] * 0.035f }
+      
+          private fun saveShare() {
+              val bm = art.bitmap() ?: return
+              try {
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      val v = ContentValues().apply {
+                          put(MediaStore.Images.Media.DISPLAY_NAME, "ahlam_" + System.currentTimeMillis() / 1000 + ".png")
+                          put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                          put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Ahlam")
+                      }
+                      val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+                      contentResolver.openOutputStream(uri)!!.use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                      startActivity(Intent.createChooser(i, "شارك لوحتك"))
+                      Toast.makeText(this, "اتحفظت في Pictures/Ahlam", Toast.LENGTH_SHORT).show()
+                  } else Toast.makeText(this, "الحفظ محتاج أندرويد 10 أو أحدث", Toast.LENGTH_LONG).show()
+              } catch (e: Throwable) { Toast.makeText(this, "فشل الحفظ: ${e.message}", Toast.LENGTH_LONG).show() }
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk DreamCanvas.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app03-dreams --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app03-dreams DreamCanvas.apk --repo $GITHUB_REPOSITORY --title 'لوحة الأحلام' --notes 'Living particle art (Arabic)'
