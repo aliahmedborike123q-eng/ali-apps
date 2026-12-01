@@ -1,0 +1,222 @@
+name: build-app25-voicepad
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app25-voicepad.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "VoicePad"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx3g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.voicepad"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.voicepad"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+       
+      }
+      dependencies {
+       implementation("com.alphacephei:vosk-android:0.3.47")
+       implementation("net.java.dev.jna:jna:5.13.0@aar")
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+      <application android:label="مفرّغ الصوت" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0E1220" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#A78BFA" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#1B2238" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/voicepad
+      cat > app/src/main/java/com/ali/voicepad/Main.kt <<'EOF_6'
+      package com.ali.voicepad
+      
+      import android.Manifest
+      import android.app.Activity
+      import android.content.ClipData
+      import android.content.ClipboardManager
+      import android.content.Context
+      import android.content.Intent
+      import android.content.pm.PackageManager
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.*
+      import org.json.JSONObject
+      import org.vosk.Model
+      import org.vosk.Recognizer
+      import org.vosk.android.RecognitionListener
+      import org.vosk.android.SpeechService
+      import org.vosk.android.StorageService
+      import java.util.Locale
+      
+      class Main : Activity(), RecognitionListener {
+          val dict = HashMap<String, String>()
+          var models = HashMap<String, Model>()
+          var lang = "de"
+          var svc: SpeechService? = null
+          var listening = false
+          val text = StringBuilder()
+          lateinit var tvStat: TextView; lateinit var tvText: TextView; lateinit var tvMean: TextView; lateinit var btnMic: Button
+          val BG = Color.parseColor("#0E1220"); val CARD = Color.parseColor("#1B2238"); val ACC = Color.parseColor("#A78BFA")
+          fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          fun norm(s: String) = s.lowercase(Locale.GERMAN).replace("ß", "ss").replace("ä", "a").replace("ö", "o").replace("ü", "u")
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              try { assets.open("dict.tsv").bufferedReader().useLines { ls -> for (l in ls) { val p = l.split("\t"); if (p.size >= 2) dict.putIfAbsent(norm(p[0]), p[1]) } } } catch (e: Exception) {}
+              val sv = ScrollView(this); sv.setBackgroundColor(BG)
+              val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL
+              root.setPadding(dp(16), dp(34), dp(16), dp(20)); root.layoutDirection = View.LAYOUT_DIRECTION_RTL; sv.addView(root)
+              val t = TextView(this); t.text = "مفرّغ الصوت دون إنترنت"; t.setTextColor(ACC); t.textSize = 22f; t.typeface = Typeface.DEFAULT_BOLD; t.gravity = Gravity.CENTER; root.addView(t)
+              tvStat = TextView(this); tvStat.setTextColor(Color.GRAY); tvStat.gravity = Gravity.CENTER; tvStat.textSize = 12f; tvStat.text = "جارٍ تجهيز النماذج..."; root.addView(tvStat)
+              val lr = LinearLayout(this); lr.orientation = LinearLayout.HORIZONTAL
+              val bde = Button(this); bde.text = "Deutsch"; bde.setOnClickListener { setLang("de") }
+              val ben = Button(this); ben.text = "English"; ben.setOnClickListener { setLang("en") }
+              lr.addView(bde, LinearLayout.LayoutParams(0, -2, 1f)); lr.addView(ben, LinearLayout.LayoutParams(0, -2, 1f)); root.addView(lr)
+              btnMic = Button(this); btnMic.text = "🎤 ابدأ التسجيل"; btnMic.isEnabled = false; btnMic.setOnClickListener { toggle() }; root.addView(btnMic, LinearLayout.LayoutParams(-1, dp(56)))
+              tvText = TextView(this); tvText.setTextColor(Color.WHITE); tvText.textSize = 20f; tvText.layoutDirection = View.LAYOUT_DIRECTION_LTR; tvText.gravity = Gravity.START
+              tvText.setPadding(dp(14), dp(14), dp(14), dp(14)); tvText.minHeight = dp(140)
+              val gd = GradientDrawable(); gd.setColor(CARD); gd.cornerRadius = dp(16).toFloat(); tvText.background = gd
+              val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(14); root.addView(tvText, lp)
+              tvMean = TextView(this); tvMean.setTextColor(Color.parseColor("#9FB3C8")); tvMean.textSize = 16f; tvMean.setPadding(dp(4), dp(14), dp(4), dp(4)); root.addView(tvMean)
+              val r2 = LinearLayout(this); r2.orientation = LinearLayout.HORIZONTAL
+              val cp = Button(this); cp.text = "نسخ"; cp.setOnClickListener { (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("t", text.toString())); Toast.makeText(this, "تم النسخ", Toast.LENGTH_SHORT).show() }
+              val sh = Button(this); sh.text = "مشاركة"; sh.setOnClickListener { val i = Intent(Intent.ACTION_SEND); i.type = "text/plain"; i.putExtra(Intent.EXTRA_TEXT, text.toString()); startActivity(Intent.createChooser(i, "مشاركة")) }
+              val cl = Button(this); cl.text = "مسح"; cl.setOnClickListener { text.setLength(0); refresh() }
+              for (x in listOf(cp, sh, cl)) r2.addView(x, LinearLayout.LayoutParams(0, -2, 1f))
+              root.addView(r2)
+              setContentView(sv)
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+              StorageService.unpack(this, "model-de", "model-de", { m -> models["de"] = m; ready() }, { e -> tvStat.text = "خطأ: " + e.message })
+              StorageService.unpack(this, "model-en", "model-en", { m -> models["en"] = m; ready() }, { e -> tvStat.text = "خطأ: " + e.message })
+          }
+          fun ready() { if (models.size == 2) { tvStat.text = "جاهز ✓ اللغة: " + (if (lang == "de") "الألمانية" else "الإنجليزية"); btnMic.isEnabled = true } }
+          fun setLang(l: String) { stop(); lang = l; if (models.size == 2) tvStat.text = "اللغة: " + (if (l == "de") "الألمانية" else "الإنجليزية") }
+          fun toggle() {
+              if (listening) { stop(); return }
+              val m = models[lang] ?: return
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) { requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return }
+              try { svc = SpeechService(Recognizer(m, 16000.0f), 16000.0f); svc!!.startListening(this); listening = true; btnMic.text = "⏹ إيقاف" } catch (e: Exception) { tvStat.text = "خطأ: " + e.message }
+          }
+          fun stop() { try { svc?.stop(); svc?.shutdown() } catch (e: Exception) {}; svc = null; listening = false; btnMic.text = "🎤 ابدأ التسجيل" }
+          fun refresh(partial: String = "") {
+              tvText.text = text.toString() + (if (partial.isNotEmpty()) "…$partial" else "")
+              if (lang == "de") {
+                  val sb = StringBuilder(); val seen = HashSet<String>()
+                  for (w in text.toString().split(" ", "\n")) { val k = norm(w.trim()); if (k.isEmpty() || !seen.add(k)) continue; val a = dict[k]; if (a != null) sb.append(w).append(" ← ").append(a).append("\n") }
+                  tvMean.text = if (sb.isEmpty()) "" else "معاني الكلمات (من القاموس المدمج):\n" + sb
+              } else tvMean.text = ""
+          }
+          fun add(j: String?) { try { val s = JSONObject(j ?: "").optString("text", ""); if (s.isNotEmpty()) { text.append(s).append("\n") } } catch (e: Exception) {}; refresh() }
+          override fun onResult(h: String?) { runOnUiThread { add(h) } }
+          override fun onFinalResult(h: String?) { runOnUiThread { add(h) } }
+          override fun onPartialResult(h: String?) { runOnUiThread { try { refresh(JSONObject(h ?: "").optString("partial", "")) } catch (e: Exception) {} } }
+          override fun onError(e: Exception?) { runOnUiThread { stop(); tvStat.text = "خطأ: " + e?.message } }
+          override fun onTimeout() { runOnUiThread { stop() } }
+          override fun onDestroy() { super.onDestroy(); stop() }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      mkdir -p app/src/main/assets
+      cat > mk.py <<'PYEND'
+      import sys,json,collections
+      pairs=collections.OrderedDict()
+      n=0
+      for l in sys.stdin:
+          try: d=json.loads(l)
+          except: continue
+          n+=1
+          tr=d.get("translations") or []
+          de=[];ar=[]
+          for x in tr:
+              c=x.get("code") or x.get("lang_code"); w=(x.get("word") or "").strip()
+              if not w or "\t" in w: continue
+              if c=="de": de.append(w)
+              elif c=="ar": ar.append(w)
+          if not de or not ar: continue
+          en=d.get("word","")
+          gl=""
+          ss=d.get("senses") or []
+          if ss and ss[0].get("glosses"): gl=ss[0]["glosses"][0]
+          a=" / ".join(dict.fromkeys(ar[:3]))
+          for w in de[:2]:
+              if w not in pairs: pairs[w]=[a,en+(" - "+gl if gl and len(gl)<60 else "")]
+      print("entries",n,"pairs",len(pairs),file=sys.stderr)
+      rows=sorted(pairs.items(),key=lambda kv:kv[0].lower())
+      open("app/src/main/assets/dict.tsv","w").write("".join("%s\t%s\t%s\n"%(k,v[0],v[1].replace("\n"," ")) for k,v in rows))
+      if len(rows)<500: sys.exit("too few pairs")
+      
+      PYEND
+      curl -sL https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl | python3 mk.py
+      wc -l app/src/main/assets/dict.tsv
+      du -sh app/src/main/assets/dict.tsv
+      head -5 app/src/main/assets/dict.tsv
+      curl -sL -o mde.zip https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip
+      unzip -q mde.zip
+      mv vosk-model-small-de-0.15 app/src/main/assets/model-de
+      echo ali-de-015 > app/src/main/assets/model-de/uuid
+      curl -sL -o men.zip https://alphacephei.com/vosk/models/vosk-model-small-en-us-0.15.zip
+      unzip -q men.zip
+      mv vosk-model-small-en-us-0.15 app/src/main/assets/model-en
+      echo ali-en-015 > app/src/main/assets/model-en/uuid
+      du -sh app/src/main/assets/*
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk VoicePad.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app25-voicepad --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app25-voicepad VoicePad.apk --repo $GITHUB_REPOSITORY --title 'مفرّغ الصوت' --notes 'Offline German/English speech to text (Vosk small models, Apache-2.0) with Arabic word meanings from bundled Wiktionary dictionary (CC BY-SA)'
