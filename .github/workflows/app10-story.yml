@@ -1,0 +1,340 @@
+name: build-app10-story
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app10-story.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "MyStory"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.story"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.story"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="قصتي" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0E0A1A" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#6D28D9" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FBBF24" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/story
+      cat > app/src/main/java/com/ali/story/Main.kt <<'EOF_6'
+      package com.ali.story
+      
+      import android.app.Activity
+      import android.content.Intent
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      
+      class Node(val text: String, val end: Boolean) { val choices = ArrayList<Pair<String, String>>() }
+      class Story(val title: String, val emoji: String, val genre: String) { val nodes = HashMap<String, Node>() }
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#0E0A1A")
+          private val CARD = Color.parseColor("#1D1536")
+          private val GOLD = Color.parseColor("#FBBF24")
+          private val stories = ArrayList<Story>()
+          private var cur = -1
+          private var node = "s"
+          private lateinit var holder: LinearLayout
+      
+          private val DATA = """=STORY|البيت المهجور|👻|رعب وغموض
+      @s
+      وصلت قدام البيت القديم اللي كل الناس بتقول إنه مسكون. الباب مفتوح نص فتحة، وفي نور خافت جاي من الدور التاني.
+      * ادخل البيت => in
+      * ارجع وامشي => leave
+      @leave!
+      النهاية: مشيت وقلبك مرتاح، بس عمرك ما عرفت إيه كان في الدور التاني. (الآمن)
+      @in
+      الأرضية بتصرّ تحت رجلك. على اليمين سلم للدور التاني، وعلى الشمال باب للبدروم وفيه صوت همس.
+      * اطلع السلم => up
+      * انزل البدروم => base
+      @up
+      فوق لقيت أوضة فيها شمعة مولعة ومراية كبيرة. في المراية شايف نفسك، بس هو مش بيتحرك زيك.
+      * قرّب من المراية => mirror
+      * اقلب المراية => flip
+      @mirror!
+      النهاية: لمست الزجاج واتبدلت الأماكن. دلوقتي إنت اللي في المراية بتستنى حد يدخل. (المحبوس)
+      @flip
+      ورا المراية لقيت باب سري وفيه مفتاح قديم مكتوب عليه: «اللي يفتح يعرف الحقيقة».
+      * استخدم المفتاح في باب البدروم => key
+      * خد المفتاح وهرب => run
+      @run!
+      النهاية: خرجت بالمفتاح، وكل ليلة في بيتك بتسمع خبط على الباب... حد بيدور على مفتاحه. (المطارد)
+      @base
+      في البدروم قطة سودا بتبص لك. وراها كتاب مفتوح وفيه صفحة مكتوب عليها اسمك.
+      * اقرأ الصفحة => read
+      * خد القطة وطلّع => cat
+      @cat!
+      النهاية: القطة كانت حارسة البيت، وشكرتك بإنها فتحتلك باب الخروج. بقيت صاحب البيت الجديد. (الصديق)
+      @read
+      الصفحة بتقول: «من يدخل بشجاعة يخرج بسر». في آخر الصفحة سهم بيشاور على حيطة.
+      * اضغط الحيطة => key
+      @key
+      الحيطة اتفتحت وطلعت غرفة كنز صغيرة وصندوق فيه رسالة من صاحب البيت القديم: «كنت وحيد، وكنت محتاج حد شجاع يكمل حكايتي».
+      * خد الرسالة وكمّل حكايته => hero
+      * سيب الصندوق وامشي => leave2
+      @hero!
+      النهاية: كتبت حكاية البيت في كتاب واتقرا في كل مكان. البيت بقى متحف والكل بيزورك. (البطل)
+      @leave2!
+      النهاية: خرجت بهدوء، وتحت الباب لقيت ظرف فيه عملة ذهب... هدية الشكر. (الهادي)
+      =STORY|يوم الامتحان|😂|كوميدي
+      @s
+      المنبه ماصحاش! بتفتح عينك الساعة 8:50 وامتحانك الساعة 9. قدام البيت: موتوسيكل أخوك، ميكروباص، وجارك صاحب العربية الفخمة.
+      * خد موتوسيكل أخوك => moto
+      * اركب الميكروباص => mic
+      * اسأل جارك => neighbor
+      @moto
+      ركبت وطلعت بسرعة، بس لقيت نفسك لابس شبشب البيت وبيجامة بنقوش دبدوب.
+      * كمّل بالبيجامة => pj
+      * ارجع غيّر هدومك => back
+      @back!
+      النهاية: غيرت هدومك وجيت الساعة 9:40. المراقب بص لك وقال: «تعالى السنة الجاية». (المنظّم)
+      @pj
+      وصلت الجامعة والكل بيصوّر. البواب بيقولك: «ممنوع الدخول بالبيجامة».
+      * قول إنها زي رسمي من براند عالمي => brand
+      * اتسلل من الباب الخلفي => sneak
+      @brand!
+      النهاية: البواب صدقك وطلب منك صورة. بقيت ترند: «البيجامة الإيطالية». الامتحان؟ مش مهم. (المؤثّر)
+      @sneak
+      دخلت القاعة وانت ماسك قلم واحد. المراقب بيسألك: «فين ورقة الأسئلة؟»
+      * اعمل نفسك المراقب => fake
+      * اطلب ورقة بكل أدب => polite
+      @fake!
+      النهاية: خدت الورق من الطلبة وبدأت توزع. الدكتور شافك وقال: «حد يوظف الشاب ده». (الموظّف)
+      @polite!
+      النهاية: المراقب ضحك وادّاك ورقة وقلم. نجحت بالصدفة بـ 51%. (الناجح)
+      @mic
+      الميكروباص زحمة ومتأخر. السواق شغّل أغاني بصوت عالي والكل بيغني.
+      * غنّي معاهم => sing
+      * انزل واجري => runn
+      @sing!
+      النهاية: وصلت الساعة 12، بس بقيت نجم الميكروباص. السواق رفض ياخد الأجرة. (المغنّي)
+      @runn
+      جريت 3 كيلو ووصلت مبلول عرق وبتنهج. الامتحان لسه ماخلصش.
+      * ادخل وانت مبهدل => pj
+      @neighbor
+      الجار فتح الباب بالروب وقال: «اركب بس سيبني أكمل قهوتي».
+      * استنى القهوة => coffee
+      * قوله يوصلك بسرعة => fast
+      @coffee!
+      النهاية: القهوة خلصت والامتحان خلص، بس الجار علّمك فن الصبر. (الهادي)
+      @fast!
+      النهاية: وصلت قبل الامتحان بدقيقتين. الحياة حلوة. (المحظوظ)
+      =STORY|جزيرة الكنز|🏝️|مغامرة
+      @s
+      مركبتك غرقت ووصلت جزيرة مجهولة. معاك خريطة ممزقة وسكينة. قدامك غابة وكهف وشاطئ.
+      * ادخل الغابة => forest
+      * ادخل الكهف => cave
+      * امشي على الشاطئ => beach
+      @forest
+      في الغابة لقيت شجرة ضخمة عليها علامة X، وسمعت صوت حركة وراها.
+      * احفر تحت الشجرة => dig
+      * اتبع الصوت => follow
+      @dig
+      حفرت ولقيت صندوق خشب مقفول وعليه لغز: «أنا أخف من الريشة، ومفيش أقوى مني يشيلني ساعة. مين أنا؟»
+      * النَّفَس => breath
+      * الحلم => dream
+      @breath!
+      النهاية: الصندوق اتفتح وفيه ذهب! وورقة مكتوب فيها: «الكنز الحقيقي إنك فكّرت». (الذكي)
+      @dream!
+      النهاية: الصندوق اتقفل أكتر ونزل تحت الأرض. هتحاول تاني بكرة. (الصبور)
+      @follow
+      لقيت قرد صغير ماسك بوصلة ذهبية وبيشاورلك تتبعه.
+      * اتبعه => monkey
+      * خد البوصلة => compass
+      @compass!
+      النهاية: البوصلة وصّلتك لمركب صيد وأنقذتك. رجعت بيتك بحكاية عمرك. (الناجي)
+      @monkey!
+      النهاية: القرد وداك لعيلته على شجرة عملاقة وبقيت ملكهم. (الملك)
+      @cave
+      الكهف ضلمة، وعلى الجدار رسومات قديمة بتحكي عن تنين. في آخره بصيص نور.
+      * امشي ناحية النور => light
+      * ارسم على الجدار => draw
+      @draw!
+      النهاية: رسمت مركب، والجدار نوّر وفتح ممر لشاطئ تاني فيه مركب مستنياك. (الفنان)
+      @light
+      النور كان لؤلؤة عملاقة بتحرسها سلحفاة عجوزة. سألتك: «جيت ليه؟»
+      * عشان الكنز => treasure
+      * عشان أرجع بيتي => home
+      @treasure!
+      النهاية: السلحفاة ضحكت وادّتك اللؤلؤة، بس قالت: «ثقيلة». بقيت أغنى واحد بيتحرك بالعافية. (الطماع)
+      @home!
+      النهاية: السلحفاة حملتك على ضهرها عبر البحر لحد بيتك. (الوفي)
+      @beach
+      على الشاطئ لقيت زجاجة فيها رسالة: «اللي ينقذني يتنقذ». وفي البحر ظل كبير بيتحرك.
+      * افتح الرسالة => bottle
+      * اجري ناحية الغابة => forest
+      @bottle!
+      النهاية: الرسالة كانت من قبطان قديم، ومعاها خريطة حقيقية للكنز. بدأت رحلة جديدة. (المغامر)
+      """
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          private fun parse() {
+              var st: Story? = null
+              var id = ""; var sb = StringBuilder(); var end = false
+              var nd: Node? = null
+              fun flush() { if (st != null && nd != null) st!!.nodes[id] = nd!! }
+              for (raw in DATA.lines()) {
+                  val line = raw.trim()
+                  if (line.isEmpty()) continue
+                  if (line.startsWith("=STORY|")) {
+                      flush(); nd = null
+                      val p = line.split("|")
+                      st = Story(p[1], p[2], p[3]); stories.add(st!!)
+                  } else if (line.startsWith("@")) {
+                      flush()
+                      id = line.substring(1)
+                      end = id.endsWith("!")
+                      if (end) id = id.dropLast(1)
+                      nd = null
+                      sb = StringBuilder()
+                      pendingEnd = end
+                      pending = true
+                  } else if (line.startsWith("*")) {
+                      val p = line.substring(1).split("=>")
+                      nd?.choices?.add(Pair(p[0].trim(), p[1].trim()))
+                  } else {
+                      nd = Node(line, pendingEnd)
+                  }
+              }
+              flush()
+          }
+          private var pendingEnd = false
+          private var pending = false
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              parse()
+              val sc = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              sc.addView(holder); setContentView(sc)
+              home()
+          }
+      
+          override fun onBackPressed() { if (cur >= 0) home() else super.onBackPressed() }
+      
+          private fun found(i: Int): MutableSet<String> = HashSet(getSharedPreferences("s", 0).getStringSet("e$i", HashSet<String>())!!)
+          private fun endCount(s: Story) = s.nodes.values.count { it.end }
+      
+          private fun home() {
+              cur = -1; holder.removeAllViews()
+              holder.addView(tv("📖 قصتي", 32f, Color.WHITE, true))
+              holder.addView(tv("اختار قصة، وكل اختيار بتعمله بيغيّر النهاية. دوّر على كل النهايات!", 14f, Color.parseColor("#A99BCF")).apply { setPadding(0, dp(6), 0, dp(10)) })
+              for (i in stories.indices) {
+                  val s = stories[i]
+                  val card = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(18)); background = shape(CARD, 22) }
+                  card.addView(tv(s.emoji + "  " + s.title, 22f, Color.WHITE, true))
+                  card.addView(tv(s.genre + "  •  النهايات: " + found(i).size + " / " + endCount(s), 13f, GOLD).apply { setPadding(0, dp(6), 0, 0) })
+                  card.setOnClickListener { cur = i; node = "s"; show() }
+                  holder.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              }
+          }
+      
+          private fun show() {
+              val s = stories[cur]
+              val n = s.nodes[node] ?: run { home(); return }
+              holder.removeAllViews()
+              holder.addView(tv(s.emoji + "  " + s.title, 16f, GOLD, true))
+              val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(22), dp(20), dp(22)); background = shape(CARD, 24) }
+              box.addView(tv(n.text, 20f, Color.WHITE).apply { setLineSpacing(0f, 1.25f) })
+              holder.addView(box, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              if (n.end) {
+                  val f = found(cur); f.add(node)
+                  getSharedPreferences("s", 0).edit().putStringSet("e$cur", f).apply()
+                  holder.addView(tv("لقيت " + f.size + " من " + endCount(s) + " نهايات", 15f, GOLD, true).apply { setPadding(0, dp(14), 0, 0) })
+                  holder.addView(btn("🔁 ابدأ القصة من جديد", "#6D28D9") { node = "s"; show() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+                  holder.addView(btn("📤 شارك النهاية", "#0F766E") {
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, "قصة «" + s.title + "» " + n.text + "\nجرّب تلاقي كل النهايات! https://github.com/aliahmedborike123q-eng/ali-apps/releases") }
+                      startActivity(Intent.createChooser(i, "شارك"))
+                  }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+                  holder.addView(btn("📚 كل القصص", "#374151") { home() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+              } else {
+                  for (c in n.choices) {
+                      holder.addView(btn(c.first, "#312A57") { node = c.second; show() }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+                  }
+              }
+          }
+      
+          private fun btn(t: String, col: String, f: () -> Unit) = TextView(this).apply {
+              text = t; textSize = 17f; setTextColor(Color.WHITE); typeface = Typeface.DEFAULT_BOLD; gravity = Gravity.CENTER
+              setPadding(dp(16), dp(16), dp(16), dp(16)); background = shape(Color.parseColor(col), 18); setOnClickListener { f() }
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk MyStory.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app10-story --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app10-story MyStory.apk --repo $GITHUB_REPOSITORY --title 'قصتي' --notes 'Branching Arabic story game'
