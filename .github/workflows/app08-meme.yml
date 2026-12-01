@@ -113,7 +113,7 @@ jobs:
           var top = ""
           var bottom = ""
           var scale = 1f
-          var style = 0
+          var look = 0
           val stickers = ArrayList<Sticker>()
           private var sel: Sticker? = null
           private val bgs = listOf(
@@ -132,13 +132,13 @@ jobs:
               val size = w * 0.085f * scale
               val tp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { textSize = size; typeface = Typeface.DEFAULT_BOLD }
               val width = (w * 0.92f).toInt()
-              val fill = TextPaint(tp).apply { color = if (style == 1) Color.parseColor("#FFE14D") else Color.WHITE }
+              val fill = TextPaint(tp).apply { color = if (look == 1) Color.parseColor("#FFE14D") else Color.WHITE }
               val stroke = TextPaint(tp).apply { color = Color.BLACK; style = Paint.Style.STROKE; strokeWidth = size * 0.16f; strokeJoin = Paint.Join.ROUND }
               val l1 = StaticLayout.Builder.obtain(t, 0, t.length, fill, width).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
               val l2 = StaticLayout.Builder.obtain(t, 0, t.length, stroke, width).setAlignment(Layout.Alignment.ALIGN_CENTER).build()
               val y = if (atTop) w * 0.03f else h - l1.height - w * 0.03f
               cv.save(); cv.translate(w * 0.04f, y)
-              if (style == 2) { p.style = Paint.Style.FILL; p.color = Color.argb(190, 0, 0, 0); cv.drawRoundRect(-10f, -6f, width + 10f, l1.height + 6f, 18f, 18f, p) }
+              if (look == 2) { p.style = Paint.Style.FILL; p.color = Color.argb(190, 0, 0, 0); cv.drawRoundRect(-10f, -6f, width + 10f, l1.height + 6f, 18f, 18f, p) }
               else l2.draw(cv)
               l1.draw(cv)
               cv.restore()
@@ -236,7 +236,7 @@ jobs:
                   "🖼 صورة" to { pickImage() },
                   "🎨 خلفية" to { meme.nextBg() },
                   "🎲 فكرة" to { idea() },
-                  "Aa ستايل" to { meme.style = (meme.style + 1) % 3; meme.invalidate() },
+                  "Aa ستايل" to { meme.look = (meme.look + 1) % 3; meme.invalidate() },
                   "🧹 مسح الملصقات" to { meme.stickers.clear(); meme.invalidate() }
               )
               for (a in actions) row.addView(chip(a.first, a.second), LinearLayout.LayoutParams(-2, -2).apply { setMargins(dp(4), 0, dp(4), 0) })
