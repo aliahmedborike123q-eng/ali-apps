@@ -1,0 +1,214 @@
+name: build-app21-qamus
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app21-qamus.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "GermanArabicDictionary"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.qamus"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.qamus"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      dependencies {
+      
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="قاموس ألماني عربي" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0F1419" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#34D399" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#1A222D" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/qamus
+      cat > app/src/main/java/com/ali/qamus/Main.kt <<'EOF_6'
+      package com.ali.qamus
+      
+      import android.app.Activity
+      import android.content.Context
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.speech.tts.TextToSpeech
+      import android.text.Editable
+      import android.text.TextWatcher
+      import android.view.Gravity
+      import android.view.View
+      import android.view.ViewGroup
+      import android.widget.*
+      import java.util.Locale
+      
+      class Main : Activity() {
+          class E(val de: String, val ar: String, val en: String, val key: String)
+          val all = ArrayList<E>()
+          var shown = ArrayList<E>()
+          var tts: TextToSpeech? = null
+          val BG = Color.parseColor("#0F1419"); val CARD = Color.parseColor("#1A222D"); val ACC = Color.parseColor("#34D399")
+          fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          fun norm(s: String) = s.lowercase(Locale.GERMAN).replace("ß", "ss").replace("ä", "a").replace("ö", "o").replace("ü", "u")
+          lateinit var list: ListView; lateinit var tvCount: TextView
+          lateinit var adapter: BaseAdapter
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              try {
+                  assets.open("dict.tsv").bufferedReader().useLines { ls ->
+                      for (l in ls) {
+                          val p = l.split("\t"); if (p.size < 3) continue
+                          all.add(E(p[0], p[1], p[2], norm(p[0]) + " " + p[1] + " " + p[2].lowercase()))
+                      }
+                  }
+              } catch (e: Exception) {}
+              shown = ArrayList(all.take(60))
+              val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL; root.setBackgroundColor(BG)
+              root.setPadding(dp(16), dp(36), dp(16), dp(8)); root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+              val t = TextView(this); t.text = "قاموس ألماني - عربي"; t.setTextColor(ACC); t.textSize = 22f
+              t.typeface = Typeface.DEFAULT_BOLD; t.gravity = Gravity.CENTER; root.addView(t)
+              tvCount = TextView(this); tvCount.setTextColor(Color.GRAY); tvCount.gravity = Gravity.CENTER; tvCount.textSize = 12f
+              tvCount.text = "${all.size} كلمة • بدون إنترنت • اضغط على الكلمة لسماع النطق"
+              root.addView(tvCount)
+              val et = EditText(this); et.hint = "ابحث بالألمانية أو العربية أو الإنجليزية"; et.setTextColor(Color.WHITE)
+              et.setHintTextColor(Color.GRAY); et.setSingleLine(true)
+              val g = GradientDrawable(); g.setColor(CARD); g.cornerRadius = dp(14).toFloat(); et.background = g
+              et.setPadding(dp(14), dp(10), dp(14), dp(10))
+              val lp = LinearLayout.LayoutParams(-1, dp(52)); lp.topMargin = dp(12); lp.bottomMargin = dp(8); et.layoutParams = lp
+              root.addView(et)
+              list = ListView(this); list.divider = null; root.addView(list, LinearLayout.LayoutParams(-1, 0, 1f))
+              adapter = object : BaseAdapter() {
+                  override fun getCount() = shown.size
+                  override fun getItem(i: Int) = shown[i]
+                  override fun getItemId(i: Int) = i.toLong()
+                  override fun getView(i: Int, v: View?, p: ViewGroup?): View {
+                      val e = shown[i]
+                      val c = LinearLayout(this@Main); c.orientation = LinearLayout.VERTICAL
+                      c.setPadding(dp(14), dp(10), dp(14), dp(10))
+                      val gd = GradientDrawable(); gd.setColor(CARD); gd.cornerRadius = dp(14).toFloat(); c.background = gd
+                      val de = TextView(this@Main); de.text = e.de; de.setTextColor(Color.WHITE); de.textSize = 20f
+                      de.typeface = Typeface.DEFAULT_BOLD; de.layoutDirection = View.LAYOUT_DIRECTION_LTR; de.gravity = Gravity.START
+                      val ar = TextView(this@Main); ar.text = e.ar; ar.setTextColor(ACC); ar.textSize = 18f
+                      val en = TextView(this@Main); en.text = e.en; en.setTextColor(Color.GRAY); en.textSize = 13f
+                      en.layoutDirection = View.LAYOUT_DIRECTION_LTR; en.gravity = Gravity.START
+                      c.addView(de); c.addView(ar); c.addView(en)
+                      val w = FrameLayout(this@Main); w.setPadding(0, dp(4), 0, dp(4)); w.addView(c); return w
+                  }
+              }
+              list.adapter = adapter
+              list.setOnItemClickListener { _, _, i, _ -> tts?.speak(shown[i].de, TextToSpeech.QUEUE_FLUSH, null, "w") }
+              et.addTextChangedListener(object : TextWatcher {
+                  override fun afterTextChanged(s: Editable?) {
+                      val q = s.toString().trim().lowercase()
+                      val qn = norm(q)
+                      shown = if (q.isEmpty()) ArrayList(all.take(60)) else {
+                          val r = ArrayList<E>()
+                          for (e in all) if (norm(e.de) == qn || e.ar == q) r.add(e)
+                          for (e in all) { if (r.size >= 80) break; if (!r.contains(e) && e.key.contains(qn)) r.add(e) }
+                          r
+                      }
+                      adapter.notifyDataSetChanged()
+                  }
+                  override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                  override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+              })
+              setContentView(root)
+              tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale.GERMAN }
+          }
+          override fun onDestroy() { super.onDestroy(); tts?.shutdown() }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      mkdir -p app/src/main/assets
+      cat > mk.py <<'PYEND'
+      import sys,json,collections
+      pairs=collections.OrderedDict()
+      n=0
+      for l in sys.stdin:
+          try: d=json.loads(l)
+          except: continue
+          n+=1
+          tr=d.get("translations") or []
+          de=[];ar=[]
+          for x in tr:
+              c=x.get("code") or x.get("lang_code"); w=(x.get("word") or "").strip()
+              if not w or "\t" in w: continue
+              if c=="de": de.append(w)
+              elif c=="ar": ar.append(w)
+          if not de or not ar: continue
+          en=d.get("word","")
+          gl=""
+          ss=d.get("senses") or []
+          if ss and ss[0].get("glosses"): gl=ss[0]["glosses"][0]
+          a=" / ".join(dict.fromkeys(ar[:3]))
+          for w in de[:2]:
+              if w not in pairs: pairs[w]=[a,en+(" - "+gl if gl and len(gl)<60 else "")]
+      print("entries",n,"pairs",len(pairs),file=sys.stderr)
+      rows=sorted(pairs.items(),key=lambda kv:kv[0].lower())
+      open("app/src/main/assets/dict.tsv","w").write("".join("%s\t%s\t%s\n"%(k,v[0],v[1].replace("\n"," ")) for k,v in rows))
+      if len(rows)<500: sys.exit("too few pairs")
+      
+      PYEND
+      curl -sL https://kaikki.org/dictionary/English/kaikki.org-dictionary-English.jsonl | python3 mk.py
+      wc -l app/src/main/assets/dict.tsv
+      du -sh app/src/main/assets/dict.tsv
+      head -5 app/src/main/assets/dict.tsv
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk GermanArabicDictionary.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app21-qamus --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app21-qamus GermanArabicDictionary.apk --repo $GITHUB_REPOSITORY --title 'قاموس ألماني عربي' --notes 'Offline German-Arabic dictionary built from Wiktionary data (CC BY-SA)'
