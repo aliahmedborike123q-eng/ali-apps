@@ -1,0 +1,280 @@
+name: build-app05-names
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app05-names.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "NameArt"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.zakhrafa"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.zakhrafa"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="زخرفة الأسماء" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0F0B1E" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#B35CFF" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FF3D81" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/zakhrafa
+      cat > app/src/main/java/com/ali/zakhrafa/Main.kt <<'EOF_6'
+      package com.ali.zakhrafa
+      
+      import android.app.Activity
+      import android.content.ClipData
+      import android.content.ClipboardManager
+      import android.content.ContentValues
+      import android.content.Context
+      import android.content.Intent
+      import android.graphics.Bitmap
+      import android.graphics.Canvas
+      import android.graphics.Color
+      import android.graphics.LinearGradient
+      import android.graphics.Paint
+      import android.graphics.Shader
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Build
+      import android.os.Bundle
+      import android.provider.MediaStore
+      import android.text.Editable
+      import android.text.TextWatcher
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.EditText
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import android.widget.Toast
+      
+      class CardView(c: Context) : View(c) {
+          var text = "اسمك"
+          var pal = 0
+          val pals = listOf(
+              intArrayOf(Color.parseColor("#7C5CFF"), Color.parseColor("#22D3EE")),
+              intArrayOf(Color.parseColor("#FF3D81"), Color.parseColor("#FF9F43")),
+              intArrayOf(Color.parseColor("#0F9B6E"), Color.parseColor("#B6F36B")),
+              intArrayOf(Color.parseColor("#111827"), Color.parseColor("#6D28D9")),
+              intArrayOf(Color.parseColor("#B8860B"), Color.parseColor("#FFF1A8")),
+              intArrayOf(Color.parseColor("#1E3A8A"), Color.parseColor("#93C5FD"))
+          )
+          private val p = Paint(Paint.ANTI_ALIAS_FLAG)
+      
+          fun render(cv: Canvas, w: Float, h: Float) {
+              val col = pals[pal % pals.size]
+              p.shader = LinearGradient(0f, 0f, w, h, col[0], col[1], Shader.TileMode.CLAMP)
+              cv.drawRect(0f, 0f, w, h, p)
+              p.shader = null
+              p.style = Paint.Style.FILL
+              p.color = Color.argb(40, 255, 255, 255)
+              cv.drawCircle(w * 0.15f, h * 0.2f, w * 0.28f, p)
+              cv.drawCircle(w * 0.9f, h * 0.85f, w * 0.34f, p)
+              cv.drawCircle(w * 0.75f, h * 0.1f, w * 0.12f, p)
+              p.style = Paint.Style.STROKE; p.strokeWidth = w * 0.006f; p.color = Color.argb(150, 255, 255, 255)
+              cv.drawRoundRect(w * 0.05f, h * 0.05f, w * 0.95f, h * 0.95f, w * 0.04f, w * 0.04f, p)
+              p.style = Paint.Style.FILL
+              p.textAlign = Paint.Align.CENTER
+              p.typeface = Typeface.DEFAULT_BOLD
+              var size = w * 0.2f
+              p.textSize = size
+              val maxW = w * 0.82f
+              val mw = p.measureText(text)
+              if (mw > maxW) { size = size * maxW / mw; p.textSize = size }
+              p.setShadowLayer(w * 0.012f, 0f, w * 0.01f, Color.argb(120, 0, 0, 0))
+              p.color = Color.WHITE
+              cv.drawText(text, w / 2, h / 2 + size * 0.3f, p)
+              p.clearShadowLayer()
+          }
+      
+          override fun onDraw(cv: Canvas) { render(cv, width.toFloat(), height.toFloat()) }
+      }
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#0F0B1E")
+          private val CARD = Color.parseColor("#1B1535")
+          private val ACC = Color.parseColor("#B35CFF")
+          private lateinit var input: EditText
+          private lateinit var list: LinearLayout
+          private lateinit var card: CardView
+          private var kashida = false
+          private lateinit var kChip: TextView
+          private val deco = listOf(
+              "%s", "『 %s 』", "✦ %s ✦", "꧁ %s ꧂", "♛ %s ♛", "❝ %s ❞", "━━ %s ━━", "🌹 %s 🌹",
+              "⋆｡°✩ %s ✩°｡⋆", "【 %s 】", "• ● %s ● •", "♡ %s ♡", "☪ %s ☪", "✿ %s ✿", "⚡ %s ⚡", "❖ %s ❖", "﴾ %s ﴿", "🔥 %s 🔥", "👑 %s 👑", "▁▂▃ %s ▃▂▁"
+          )
+          private val nonJoin = "ادذرزوءةىؤأإآ "
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          private fun stretch(s: String): String {
+              val sb = StringBuilder()
+              for (i in s.indices) {
+                  sb.append(s[i])
+                  if (i + 1 < s.length) {
+                      val c = s[i]; val n = s[i + 1]
+                      val arabic = c in '\u0621'..'\u064A' && n in '\u0621'..'\u064A'
+                      if (arabic && nonJoin.indexOf(c) < 0) sb.append('\u0640')
+                  }
+              }
+              return sb.toString()
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              val scroll = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              val head = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(24), dp(22), dp(24))
+                  background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(Color.parseColor("#B35CFF"), Color.parseColor("#FF3D81"))).apply { cornerRadius = dp(26).toFloat() }
+              }
+              head.addView(tv("🪄 زخرفة الأسماء", 28f, Color.WHITE, true))
+              head.addView(tv("اكتب أي اسم واحصل على 40 شكل زخرفة وكروت جاهزة للمشاركة.", 14f, Color.parseColor("#FFF1F8")).apply { setPadding(0, dp(6), 0, 0) })
+              root.addView(head)
+      
+              input = EditText(this).apply {
+                  hint = "اكتب الاسم هنا"; setHintTextColor(Color.parseColor("#8F85B5")); setTextColor(Color.WHITE); textSize = 20f
+                  setSingleLine(true); setPadding(dp(18), dp(14), dp(18), dp(14)); background = shape(CARD, 18)
+                  textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+              }
+              root.addView(input, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(18) })
+      
+              kChip = tv("", 14f, Color.WHITE, true).apply { gravity = Gravity.CENTER; setPadding(dp(16), dp(10), dp(16), dp(10)); setOnClickListener { kashida = !kashida; refresh() } }
+              root.addView(kChip, LinearLayout.LayoutParams(-2, -2).apply { topMargin = dp(12) })
+      
+              card = CardView(this)
+              root.addView(card, LinearLayout.LayoutParams(-1, dp(300)).apply { topMargin = dp(16) })
+              val pr = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER }
+              for (i in 0 until 6) {
+                  val col = card.pals[i]
+                  val d = View(this).apply {
+                      background = GradientDrawable(GradientDrawable.Orientation.TL_BR, col).apply { shape = GradientDrawable.OVAL }
+                      setOnClickListener { card.pal = i; card.invalidate() }
+                  }
+                  pr.addView(d, LinearLayout.LayoutParams(dp(40), dp(40)).apply { setMargins(dp(6), dp(10), dp(6), dp(10)) })
+              }
+              root.addView(pr)
+              root.addView(tv("📤 احفظ الكارت وشاركه", 16f, Color.WHITE, true).apply {
+                  gravity = Gravity.CENTER; setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(ACC, 18); setOnClickListener { shareCard() }
+              })
+              root.addView(tv("اضغط على أي زخرفة عشان تنسخها", 14f, Color.parseColor("#8F85B5")).apply { setPadding(dp(4), dp(20), 0, dp(4)) })
+              list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              root.addView(list)
+              scroll.addView(root)
+              setContentView(scroll)
+              input.addTextChangedListener(object : TextWatcher {
+                  override fun afterTextChanged(s: Editable?) { refresh() }
+                  override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                  override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+              })
+              refresh()
+          }
+      
+          private fun refresh() {
+              kChip.text = if (kashida) "✅ تطويل الحروف (ـ) شغال" else "⬜ تطويل الحروف (ـ)"
+              kChip.background = shape(if (kashida) ACC else CARD, 20)
+              val raw = input.text.toString().trim()
+              val name = if (raw.isEmpty()) "اسمك" else if (kashida) stretch(raw) else raw
+              card.text = name; card.invalidate()
+              list.removeAllViews()
+              for (d in deco) {
+                  val s = d.replace("%s", name)
+                  val t = tv(s, 20f, Color.WHITE).apply {
+                      setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(CARD, 16)
+                      setOnClickListener {
+                          val cm = getSystemService(CLIPBOARD_SERVICE) as ClipboardManager
+                          cm.setPrimaryClip(ClipData.newPlainText("name", s))
+                          Toast.makeText(this@Main, "اتنسخت ✔", Toast.LENGTH_SHORT).show()
+                      }
+                  }
+                  list.addView(t, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+              }
+          }
+      
+          private fun shareCard() {
+              val bm = Bitmap.createBitmap(1080, 1080, Bitmap.Config.ARGB_8888)
+              card.render(Canvas(bm), 1080f, 1080f)
+              try {
+                  if (Build.VERSION.SDK_INT >= 29) {
+                      val v = ContentValues().apply {
+                          put(MediaStore.Images.Media.DISPLAY_NAME, "name_" + System.currentTimeMillis() / 1000 + ".png")
+                          put(MediaStore.Images.Media.MIME_TYPE, "image/png")
+                          put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Zakhrafa")
+                      }
+                      val uri = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, v)!!
+                      contentResolver.openOutputStream(uri)!!.use { bm.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "image/png"; putExtra(Intent.EXTRA_STREAM, uri); addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION) }
+                      startActivity(Intent.createChooser(i, "شارك الكارت"))
+                  } else Toast.makeText(this, "الحفظ محتاج أندرويد 10 أو أحدث", Toast.LENGTH_LONG).show()
+              } catch (e: Throwable) { Toast.makeText(this, "فشل الحفظ: ${e.message}", Toast.LENGTH_LONG).show() }
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk NameArt.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app05-names --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app05-names NameArt.apk --repo $GITHUB_REPOSITORY --title 'زخرفة الأسماء' --notes 'Arabic name decoration (Arabic)'
