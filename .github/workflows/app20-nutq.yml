@@ -1,0 +1,387 @@
+name: build-app20-nutq
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app20-nutq.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "GermanPronunciation"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.nutq"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.nutq"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      dependencies {
+       implementation("com.alphacephei:vosk-android:0.3.47")
+       implementation("net.java.dev.jna:jna:5.13.0@aar")
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.RECORD_AUDIO"/>
+      <application android:label="مدرّب النطق الألماني" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0E1116" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#F5C542" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#1A2030" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/nutq
+      cat > app/src/main/java/com/ali/nutq/Main.kt <<'EOF_6'
+      package com.ali.nutq
+      
+      import android.Manifest
+      import android.app.Activity
+      import android.content.Context
+      import android.content.pm.PackageManager
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.speech.tts.TextToSpeech
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.*
+      import org.json.JSONObject
+      import org.vosk.Model
+      import org.vosk.Recognizer
+      import org.vosk.android.RecognitionListener
+      import org.vosk.android.SpeechService
+      import org.vosk.android.StorageService
+      import java.util.Locale
+      
+      class Main : Activity(), RecognitionListener {
+          // word | article | arabic
+          val raw = """Hallo||مرحبا
+      Danke||شكرا
+      Bitte||من فضلك
+      Entschuldigung||آسف / المعذرة
+      Guten Morgen||صباح الخير
+      Guten Abend||مساء الخير
+      Gute Nacht||تصبح على خير
+      Tschüss||مع السلامة
+      Ja||نعم
+      Nein||لا
+      Wasser|das|ماء
+      Brot|das|خبز
+      Milch|die|حليب
+      Kaffee|der|قهوة
+      Apfel|der|تفاحة
+      Haus|das|بيت
+      Tisch|der|طاولة
+      Stuhl|der|كرسي
+      Fenster|das|نافذة
+      Tür|die|باب
+      Buch|das|كتاب
+      Schule|die|مدرسة
+      Lehrer|der|معلم
+      Freund|der|صديق
+      Familie|die|عائلة
+      Mutter|die|أم
+      Vater|der|أب
+      Bruder|der|أخ
+      Schwester|die|أخت
+      Kind|das|طفل
+      Mann|der|رجل
+      Frau|die|امرأة
+      Stadt|die|مدينة
+      Straße|die|شارع
+      Auto|das|سيارة
+      Zug|der|قطار
+      Flughafen|der|مطار
+      Bahnhof|der|محطة القطار
+      Arbeit|die|عمل
+      Geld|das|مال
+      Zeit|die|وقت
+      Tag|der|يوم
+      Woche|die|أسبوع
+      Jahr|das|سنة
+      Morgen|der|صباح
+      Abend|der|مساء
+      Nacht|die|ليل
+      Sonne|die|شمس
+      Regen|der|مطر
+      Wetter|das|طقس
+      Himmel|der|سماء
+      Baum|der|شجرة
+      Blume|die|وردة
+      Hund|der|كلب
+      Katze|die|قطة
+      Vogel|der|طائر
+      Essen|das|طعام
+      Frühstück|das|فطور
+      Mittagessen|das|غداء
+      Abendessen|das|عشاء
+      Käse|der|جبن
+      Fleisch|das|لحم
+      Fisch|der|سمك
+      Gemüse|das|خضروات
+      Obst|das|فاكهة
+      Restaurant|das|مطعم
+      Krankenhaus|das|مستشفى
+      Arzt|der|طبيب
+      Apotheke|die|صيدلية
+      Hotel|das|فندق
+      Zimmer|das|غرفة
+      Küche|die|مطبخ
+      Bett|das|سرير
+      Handy|das|هاتف محمول
+      Computer|der|حاسوب
+      Sprache|die|لغة
+      Deutsch||الألمانية
+      Arabisch||العربية
+      Englisch||الإنجليزية
+      Wort|das|كلمة
+      Frage|die|سؤال
+      Antwort|die|إجابة
+      Problem|das|مشكلة
+      Hilfe|die|مساعدة
+      Glück|das|حظ / سعادة
+      Liebe|die|حب
+      Herz|das|قلب
+      Kopf|der|رأس
+      Hand|die|يد
+      Auge|das|عين
+      Ohr|das|أذن
+      Mund|der|فم
+      Fuß|der|قدم
+      gehen||يذهب / يمشي
+      kommen||يأتي
+      machen||يفعل
+      sprechen||يتكلم
+      lernen||يتعلم
+      arbeiten||يعمل
+      essen||يأكل
+      trinken||يشرب
+      schlafen||ينام
+      lesen||يقرأ
+      schreiben||يكتب
+      sehen||يرى
+      hören||يسمع
+      kaufen||يشتري
+      wohnen||يسكن
+      fahren||يقود / يسافر
+      spielen||يلعب
+      verstehen||يفهم
+      wissen||يعلم
+      brauchen||يحتاج
+      groß||كبير
+      klein||صغير
+      gut||جيد
+      schlecht||سيء
+      neu||جديد
+      alt||قديم
+      schön||جميل
+      schnell||سريع
+      langsam||بطيء
+      warm||دافئ
+      kalt||بارد
+      heiß||حار
+      teuer||غالي
+      billig||رخيص
+      müde||متعب
+      glücklich||سعيد
+      eins||واحد
+      zwei||اثنان
+      drei||ثلاثة
+      vier||أربعة
+      fünf||خمسة
+      sechs||ستة
+      sieben||سبعة
+      acht||ثمانية
+      neun||تسعة
+      zehn||عشرة
+      hundert||مئة
+      tausend||ألف
+      rot||أحمر
+      blau||أزرق
+      grün||أخضر
+      gelb||أصفر
+      schwarz||أسود
+      weiß||أبيض"""
+          class W(val de: String, val art: String, val ar: String)
+          val words = raw.lines().map { val p = it.split("|"); W(p[0], p[1], p[2]) }
+          var idx = 0
+          var model: Model? = null
+          var svc: SpeechService? = null
+          var tts: TextToSpeech? = null
+          var listening = false
+          lateinit var tvDe: TextView; lateinit var tvAr: TextView; lateinit var tvRes: TextView
+          lateinit var tvStat: TextView; lateinit var btnMic: Button; lateinit var tvScore: TextView
+          val BG = Color.parseColor("#0E1116"); val CARD = Color.parseColor("#1A2030"); val ACC = Color.parseColor("#F5C542")
+      
+          fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          fun prefs() = getSharedPreferences("nutq", Context.MODE_PRIVATE)
+          fun norm(s: String) = s.lowercase(Locale.GERMAN).replace("ß", "ss").filter { it.isLetter() }
+          fun lev(a: String, b: String): Int {
+              val d = Array(a.length + 1) { IntArray(b.length + 1) }
+              for (i in 0..a.length) d[i][0] = i
+              for (j in 0..b.length) d[0][j] = j
+              for (i in 1..a.length) for (j in 1..b.length)
+                  d[i][j] = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + if (a[i - 1] == b[j - 1]) 0 else 1)
+              return d[a.length][b.length]
+          }
+          fun score(heard: String, target: String): Int {
+              val a = norm(heard); val b = norm(target)
+              if (a.isEmpty()) return 0
+              val m = maxOf(a.length, b.length)
+              return ((1.0 - lev(a, b).toDouble() / m) * 100).toInt().coerceAtLeast(0)
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              idx = prefs().getInt("idx", 0).coerceIn(0, words.size - 1)
+              val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL
+              root.setBackgroundColor(BG); root.setPadding(dp(20), dp(40), dp(20), dp(20))
+              root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+              val title = TextView(this); title.text = "مدرّب النطق الألماني"; title.setTextColor(ACC); title.textSize = 22f
+              title.typeface = Typeface.DEFAULT_BOLD; title.gravity = Gravity.CENTER
+              root.addView(title)
+              tvStat = TextView(this); tvStat.setTextColor(Color.GRAY); tvStat.gravity = Gravity.CENTER; tvStat.textSize = 13f
+              tvStat.text = "جارٍ تجهيز نموذج التعرف على الصوت (بدون إنترنت)..."
+              root.addView(tvStat)
+              val card = LinearLayout(this); card.orientation = LinearLayout.VERTICAL; card.gravity = Gravity.CENTER
+              card.setPadding(dp(16), dp(28), dp(16), dp(28))
+              val gd = GradientDrawable(); gd.setColor(CARD); gd.cornerRadius = dp(22).toFloat(); card.background = gd
+              val lp = LinearLayout.LayoutParams(-1, -2); lp.topMargin = dp(20); card.layoutParams = lp
+              tvDe = TextView(this); tvDe.setTextColor(Color.WHITE); tvDe.textSize = 38f; tvDe.typeface = Typeface.DEFAULT_BOLD
+              tvDe.layoutDirection = View.LAYOUT_DIRECTION_LTR; tvDe.gravity = Gravity.CENTER
+              tvAr = TextView(this); tvAr.setTextColor(Color.parseColor("#9FB3C8")); tvAr.textSize = 22f; tvAr.gravity = Gravity.CENTER
+              tvRes = TextView(this); tvRes.setTextColor(Color.LTGRAY); tvRes.textSize = 16f; tvRes.gravity = Gravity.CENTER
+              tvScore = TextView(this); tvScore.textSize = 30f; tvScore.typeface = Typeface.DEFAULT_BOLD; tvScore.gravity = Gravity.CENTER
+              card.addView(tvDe); card.addView(tvAr); card.addView(tvRes); card.addView(tvScore)
+              root.addView(card)
+              fun btn(t: String, c: Int, f: () -> Unit): Button {
+                  val x = Button(this); x.text = t; x.setTextColor(Color.BLACK); x.textSize = 17f
+                  val g = GradientDrawable(); g.setColor(c); g.cornerRadius = dp(16).toFloat(); x.background = g
+                  val l = LinearLayout.LayoutParams(-1, dp(54)); l.topMargin = dp(12); x.layoutParams = l
+                  x.setOnClickListener { f() }; return x
+              }
+              root.addView(btn("🔊 استمع للنطق الصحيح", Color.parseColor("#7DD3FC")) { speak() })
+              btnMic = btn("🎤 انطق الكلمة", ACC) { toggleMic() }; btnMic.isEnabled = false
+              root.addView(btnMic)
+              val nav = LinearLayout(this); nav.orientation = LinearLayout.HORIZONTAL
+              val prev = btn("السابقة", Color.parseColor("#94A3B8")) { go(-1) }
+              val next = btn("التالية", Color.parseColor("#86EFAC")) { go(1) }
+              prev.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).also { it.topMargin = dp(12); it.marginEnd = dp(6) }
+              next.layoutParams = LinearLayout.LayoutParams(0, dp(54), 1f).also { it.topMargin = dp(12); it.marginStart = dp(6) }
+              nav.addView(prev); nav.addView(next); root.addView(nav)
+              setContentView(root)
+              show()
+              tts = TextToSpeech(this) { st -> if (st == TextToSpeech.SUCCESS) tts?.language = Locale.GERMAN }
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED)
+                  requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1)
+              StorageService.unpack(this, "model-de", "model",
+                  { m -> model = m; tvStat.text = "جاهز ✓ يعمل بدون إنترنت"; btnMic.isEnabled = true },
+                  { e -> tvStat.text = "تعذر تحميل النموذج: " + e.message })
+          }
+      
+          fun best(i: Int) = prefs().getInt("b$i", 0)
+          fun show() {
+              val w = words[idx]
+              tvDe.text = (if (w.art.isEmpty()) "" else w.art + " ") + w.de
+              tvAr.text = w.ar
+              tvRes.text = ""; tvScore.text = ""
+              val done = (0 until words.size).count { best(it) >= 80 }
+              tvStat.text = "الكلمة ${idx + 1} من ${words.size}  •  أتقنت $done  •  أفضل نتيجة لهذه الكلمة: ${best(idx)}%"
+          }
+          fun go(d: Int) { stop(); idx = (idx + d + words.size) % words.size; prefs().edit().putInt("idx", idx).apply(); show() }
+          fun speak() { tts?.speak(words[idx].de, TextToSpeech.QUEUE_FLUSH, null, "w") }
+          fun toggleMic() {
+              val m = model ?: return
+              if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                  requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 1); return
+              }
+              if (listening) { stop(); return }
+              try {
+                  val rec = Recognizer(m, 16000.0f)
+                  svc = SpeechService(rec, 16000.0f)
+                  svc!!.startListening(this, 6000)
+                  listening = true; btnMic.text = "⏹ أوقف"; tvRes.text = "تكلم الآن..."
+              } catch (e: Exception) { tvRes.text = "خطأ: " + e.message }
+          }
+          fun stop() { try { svc?.stop(); svc?.shutdown() } catch (e: Exception) {}; svc = null; listening = false; btnMic.text = "🎤 انطق الكلمة" }
+          fun finish(text: String) {
+              val heard = try { JSONObject(text).optString("text", JSONObject(text).optString("partial", "")) } catch (e: Exception) { "" }
+              stop()
+              if (heard.isEmpty()) { tvRes.text = "لم أسمع شيئًا، حاول مرة أخرى"; return }
+              val w = words[idx]
+              val s = score(heard, w.de)
+              tvRes.text = "سمعت: " + heard
+              tvScore.text = "$s%"
+              tvScore.setTextColor(if (s >= 80) Color.parseColor("#4ADE80") else if (s >= 50) ACC else Color.parseColor("#F87171"))
+              if (s > best(idx)) prefs().edit().putInt("b$idx", s).apply()
+              if (s >= 80) tvRes.text = tvRes.text.toString() + "  ممتاز! 🎉"
+          }
+          override fun onResult(h: String?) { runOnUiThread { finish(h ?: "") } }
+          override fun onFinalResult(h: String?) { runOnUiThread { if (listening) finish(h ?: "") } }
+          override fun onPartialResult(h: String?) {}
+          override fun onError(e: Exception?) { runOnUiThread { stop(); tvRes.text = "خطأ: " + e?.message } }
+          override fun onTimeout() { runOnUiThread { stop(); tvRes.text = "انتهى الوقت" } }
+          override fun onDestroy() { super.onDestroy(); stop(); tts?.shutdown() }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      mkdir -p app/src/main/assets
+      curl -sL -o m.zip https://alphacephei.com/vosk/models/vosk-model-small-de-0.15.zip
+      unzip -q m.zip
+      mv vosk-model-small-de-0.15 app/src/main/assets/model-de
+      echo ali-de-015 > app/src/main/assets/model-de/uuid
+      ls -la app/src/main/assets/model-de
+      du -sh app/src/main/assets/model-de
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk GermanPronunciation.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app20-nutq --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app20-nutq GermanPronunciation.apk --repo $GITHUB_REPOSITORY --title 'مدرّب النطق الألماني' --notes 'German pronunciation trainer, offline Vosk de-small (Apache-2.0)'
