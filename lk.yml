@@ -1,0 +1,264 @@
+name: build-app16-dreamtalk
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app16-dreamtalk.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "DreamInterpreter"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.dreams2"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.dreams2"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="مفسّر الأحلام" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0B0A1F" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#8B5CF6" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FBBF24" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/dreams2
+      cat > app/src/main/java/com/ali/dreams2/Main.kt <<'EOF_6'
+      package com.ali.dreams2
+      
+      import android.app.Activity
+      import android.app.AlertDialog
+      import android.content.Intent
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.text.Editable
+      import android.text.TextWatcher
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.EditText
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import org.json.JSONArray
+      import org.json.JSONObject
+      import java.text.SimpleDateFormat
+      import java.util.Date
+      import java.util.Locale
+      
+      class Sym(val name: String, val emoji: String, val text: String)
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#0B0A1F")
+          private val CARD = Color.parseColor("#17163A")
+          private val ACC = Color.parseColor("#8B5CF6")
+          private val DATA = """ثعبان|🐍|بيرمز غالباً لعدو أو قلق مخفي، وأحياناً لتغيير كبير جاي. لو قدرت تتعامل معاه في الحلم، ده مؤشر لقوة داخلية.
+      ماء|🌊|الماء الصافي بيدل على راحة وصفاء، والماء العكر على توتر أو أفكار مش واضحة. الموج العالي بيعبر عن مشاعر قوية.
+      طيران|🕊️|الإحساس بالحرية والرغبة في التحرر من ضغط. الطيران العالي بيدل على طموح، والوقوع بيعبر عن خوف من الفشل.
+      وقوع|⬇️|بيعبر عادة عن فقدان السيطرة أو قلق من موقف قدامك. كتير من الناس بتحلم بيه وقت الضغط.
+      أسنان|🦷|الأسنان في الأحلام بترتبط بالقلق من الكلام أو المظهر أو التغييرات في الأسرة. سقوطها بيعبر غالباً عن توتر.
+      مطر|🌧️|بيرمز للخير والتجدد، ولو كان خفيف بيدل على هدوء. المطر الغزير ممكن يعبر عن مشاعر متراكمة محتاجة تخرج.
+      نار|🔥|الحماس أو الغضب. النار اللي بتدفي معناها طاقة إيجابية، واللي بتحرق معناها مشاعر محتاجة تتحكم فيها.
+      موت|⚰️|غالباً مش معناه حقيقي، بيرمز لنهاية مرحلة وبداية جديدة. ممكن يعبر عن قلق من فقدان.
+      بيت|🏠|الإحساس بالأمان والذات. غرف جديدة في البيت بتدل على جوانب جديدة في شخصيتك أو فرص جاية.
+      سيارة|🚗|اتجاه حياتك. لو إنت السواق فأنت ماسك زمام الأمور، ولو حد تاني فربما حاسس إن غيرك بيقرر عنك.
+      مدرسة|🏫|ذكريات وضغط التقييم. الحلم بامتحان بيعبر عن قلق من مسؤولية أو حكم الناس عليك.
+      امتحان|📝|قلق من الأداء أو الاستعداد لحاجة مهمة. غالباً بيجي وقت الضغط حتى لو خلصت دراستك من زمان.
+      مطاردة|🏃|هروب من موقف أو شعور بتتجنبه. لو وقفت وواجهت اللي بيطاردك، ده رمز لمواجهة المشكلة.
+      بحر|🌅|اتساع الحياة والمجهول. البحر الهادي راحة، والهايج مرحلة صعبة بس بتعدي.
+      قمر|🌙|هدوء وأحاسيس داخلية وحدس. القمر الكامل بيدل على اكتمال أو وضوح في موضوع.
+      شمس|☀️|وضوح وطاقة وفرص. الشروق بداية جديدة والغروب نهاية مرحلة.
+      قطة|🐱|استقلالية وحدس. القطة الودودة بتدل على صداقة، والمخدوشة على تحذير من شخص.
+      كلب|🐕|الولاء والحماية. الكلب الشرس ممكن يعبر عن خلاف مع شخص قريب.
+      طفل|👶|بداية جديدة أو مشروع بيكبر أو جانب برئ فيك محتاج رعاية.
+      عروسة|💍|ارتباط جديد أو التزام. بتعبر عن رغبة في الاستقرار أو تغيير كبير في العلاقات.
+      فلوس|💰|الإحساس بالقيمة والأمان. فقدان الفلوس بيعبر عن قلق، ولقيتها بيدل على تقدير ذاتك.
+      مفتاح|🗝️|فرصة أو حل لمشكلة. لو ضاع المفتاح فده قلق من فرصة بتفوتك.
+      باب|🚪|انتقال لمرحلة جديدة. الباب المقفول فرصة محتاجة مجهود، والمفتوح فرصة قريبة.
+      مرآة|🪞|مواجهة النفس وصورتك عن ذاتك. المراية المكسورة بتعبر عن شك في نفسك.
+      أسد|🦁|القوة والقيادة. لو بتخاف منه فده بيعبر عن شخص قوي في حياتك، ولو صاحبته فأنت بتكسب احترام.
+      حصان|🐎|الحرية والطموح والقوة. الحصان الأبيض بيرمز لنقاء وفرصة حلوة.
+      طائرة|✈️|سفر أو رغبة في تغيير أو هدف بعيد. الرحلة السلسة تدل على ثقة في خطتك.
+      قطار|🚆|مسار الحياة. فوات القطر بيعبر عن قلق من فرصة بتعدي.
+      سفر|🧳|رغبة في تغيير أو بداية جديدة. الحقيبة الثقيلة بتعبر عن هموم شايلها.
+      ضياع|🧭|قلق من الاتجاه في الحياة. غالباً بيجي وقت قرارات مصيرية.
+      عنكبوت|🕷️|إحساس بالحصار أو التعقيد، وأحياناً الصبر والإبداع في بناء حاجة.
+      أفعى بيضاء|🤍|تحول إيجابي. اللون الأبيض بيخفف رمز الخطر.
+      شجرة|🌳|النمو والجذور والعيلة. الشجرة المثمرة بتدل على إنجاز جاي.
+      زهور|🌸|فرحة وعلاقات جميلة أو تقدير من حد.
+      جبل|⛰️|هدف كبير. تسلقه بيعبر عن مجهود، والوصول للقمة بيعبر عن إنجاز.
+      مستشفى|🏥|الحاجة للراحة والعلاج النفسي أو الاهتمام بصحتك.
+      ميت يتكلم|🕯️|غالباً شوق أو ذكرى أو مشاعر غير مكتملة. الأحلام دي بتعبر عن حاجتك لراحة نفسية.
+      تأخر|⏰|ضغط الوقت والخوف من التقصير. بيجي وقت المسؤوليات الكتيرة.
+      عري|🙈|الخوف من الانكشاف أو الإحراج. بيعبر عن حساسية من رأي الناس.
+      طعام|🍽️|الحاجة للإشباع العاطفي أو النجاح. الأكل الفاخر بيدل على رغبة في رفاهية.
+      تفاح|🍎|الرغبة والمعرفة والصحة. التفاحة الحمرا بتدل على متعة بسيطة جاية.
+      ذهب|🥇|القيمة والتقدير. بيعبر عن طموح لنجاح كبير.
+      كلام عالي|📢|حاجة نفسك تقولها ومش قادر. بيعبر عن مشاعر مكبوتة."""
+          private val syms = ArrayList<Sym>()
+          private lateinit var holder: LinearLayout
+          private lateinit var results: LinearLayout
+          private var tab = 0
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG; window.navigationBarColor = BG
+              for (l in DATA.lines()) { val p = l.split("|"); if (p.size >= 3) syms.add(Sym(p[0].trim(), p[1].trim(), p[2].trim())) }
+              val sc = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              holder = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(36), dp(16), dp(36)) }
+              sc.addView(holder); setContentView(sc)
+              draw()
+          }
+      
+          private fun draw() {
+              holder.removeAllViews()
+              holder.addView(tv("🌙 مفسّر الأحلام", 28f, Color.WHITE, true))
+              holder.addView(tv("معاني رموز الأحلام الشائعة، ودفتر تسجّل فيه أحلامك. التفسيرات للثقافة والتسلية ومش حكم قاطع.", 13f, Color.parseColor("#9B9BC8")).apply { setPadding(0, dp(4), 0, dp(10)) })
+              val tabs = LinearLayout(this)
+              val nm = listOf("🔎 الرموز", "📓 دفتر أحلامي")
+              for (i in nm.indices) tabs.addView(tv(nm[i], 16f, Color.WHITE, true).apply {
+                  gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(8), dp(12), dp(8), dp(12))
+                  background = shape(if (tab == i) ACC else CARD, 16); setOnClickListener { tab = i; draw() }
+              }, LinearLayout.LayoutParams(0, -2, 1f).apply { setMargins(dp(4), 0, dp(4), 0) })
+              holder.addView(tabs)
+              if (tab == 0) symbols() else journal()
+          }
+      
+          private fun symbols() {
+              val q = EditText(this).apply {
+                  hint = "ابحث عن رمز: ثعبان، مطر، أسنان..."; setHintTextColor(Color.parseColor("#6B6B99")); setTextColor(Color.WHITE); textSize = 16f; setSingleLine(true)
+                  setPadding(dp(16), dp(12), dp(16), dp(12)); background = shape(CARD, 16); textAlignment = View.TEXT_ALIGNMENT_VIEW_START
+              }
+              holder.addView(q, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              results = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              holder.addView(results)
+              q.addTextChangedListener(object : TextWatcher {
+                  override fun afterTextChanged(s: Editable?) { show(q.text.toString().trim()) }
+                  override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+                  override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+              })
+              show("")
+          }
+      
+          private fun show(q: String) {
+              results.removeAllViews()
+              val l = syms.filter { q.isEmpty() || it.name.contains(q) || it.text.contains(q) }
+              if (l.isEmpty()) results.addView(tv("مفيش رمز بالاسم ده لسه. جرب كلمة تانية.", 14f, Color.parseColor("#9B9BC8")).apply { setPadding(0, dp(16), 0, 0) })
+              for (s in l) {
+                  val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(CARD, 18) }
+                  c.addView(tv(s.emoji + "  " + s.name, 19f, Color.WHITE, true))
+                  c.addView(tv(s.text, 15f, Color.parseColor("#C9C9EE")).apply { setPadding(0, dp(6), 0, 0); setLineSpacing(0f, 1.2f) })
+                  c.setOnClickListener {
+                      val i = Intent(Intent.ACTION_SEND).apply { type = "text/plain"; putExtra(Intent.EXTRA_TEXT, s.emoji + " " + s.name + ": " + s.text + "\nمفسّر الأحلام") }
+                      startActivity(Intent.createChooser(i, "شارك"))
+                  }
+                  results.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+              }
+          }
+      
+          private fun load(): JSONArray = try { JSONArray(getSharedPreferences("j", 0).getString("d", "[]")) } catch (e: Throwable) { JSONArray() }
+      
+          private fun journal() {
+              holder.addView(tv("+ سجّل حلم جديد", 16f, Color.WHITE, true).apply {
+                  gravity = Gravity.CENTER; textAlignment = View.TEXT_ALIGNMENT_CENTER; setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(ACC, 18)
+                  setOnClickListener { add() }
+              }, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(14) })
+              val a = load()
+              val fmt = SimpleDateFormat("d MMMM yyyy", Locale("ar"))
+              for (i in a.length() - 1 downTo 0) {
+                  val o = a.getJSONObject(i)
+                  val body = o.getString("m")
+                  val found = syms.filter { body.contains(it.name) }.joinToString("  ") { it.emoji + " " + it.name }
+                  val c = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(16), dp(14), dp(16), dp(14)); background = shape(CARD, 18) }
+                  c.addView(tv(fmt.format(Date(o.getLong("t"))), 12f, Color.parseColor("#8B5CF6"), true))
+                  c.addView(tv(body, 15f, Color.WHITE).apply { setPadding(0, dp(6), 0, 0) })
+                  if (found.isNotEmpty()) c.addView(tv("رموز لقيتها: " + found, 13f, Color.parseColor("#FBBF24")).apply { setPadding(0, dp(8), 0, 0) })
+                  c.setOnLongClickListener {
+                      AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setMessage("تحذف الحلم ده؟").setPositiveButton("احذف") { _, _ ->
+                          val n = JSONArray(); for (j in 0 until a.length()) if (j != i) n.put(a.getJSONObject(j))
+                          getSharedPreferences("j", 0).edit().putString("d", n.toString()).apply(); draw()
+                      }.setNegativeButton("إلغاء", null).show(); true
+                  }
+                  holder.addView(c, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(10) })
+              }
+          }
+      
+          private fun add() {
+              val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(10), dp(20), 0); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val m = EditText(this).apply { hint = "احكي الحلم: شفت إيه؟"; minLines = 5; gravity = Gravity.TOP; setTextColor(Color.WHITE); setHintTextColor(Color.GRAY); textAlignment = View.TEXT_ALIGNMENT_VIEW_START }
+              box.addView(m)
+              AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle("حلم جديد").setView(box).setPositiveButton("حفظ") { _, _ ->
+                  val txt = m.text.toString().trim()
+                  if (txt.isNotEmpty()) {
+                      val a = load(); a.put(JSONObject().put("m", txt).put("t", System.currentTimeMillis()))
+                      getSharedPreferences("j", 0).edit().putString("d", a.toString()).apply(); draw()
+                  }
+              }.setNegativeButton("إلغاء", null).show()
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk DreamInterpreter.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app16-dreamtalk --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app16-dreamtalk DreamInterpreter.apk --repo $GITHUB_REPOSITORY --title 'مفسّر الأحلام' --notes 'Dream symbols and journal (Arabic)'
