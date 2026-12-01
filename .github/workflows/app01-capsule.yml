@@ -112,7 +112,7 @@ jobs:
           private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
               text = t; textSize = size; setTextColor(c)
               if (bold) typeface = Typeface.DEFAULT_BOLD
-              textAlignment = View.TEXT_ALIGNMENT_VIEWSTART
+              textAlignment = View.TEXT_ALIGNMENT_VIEW_START
           }
       
           override fun onCreate(b: Bundle?) {
@@ -193,8 +193,8 @@ jobs:
       
           private fun create() {
               val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), 0); layoutDirection = View.LAYOUT_DIRECTION_RTL }
-              val t = EditText(this).apply { hint = "العنوان"; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEWSTART }
-              val m = EditText(this).apply { hint = "رسالتك لنفسك في المستقبل"; minLines = 4; gravity = Gravity.TOP; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEWSTART }
+              val t = EditText(this).apply { hint = "العنوان"; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEW_START }
+              val m = EditText(this).apply { hint = "رسالتك لنفسك في المستقبل"; minLines = 4; gravity = Gravity.TOP; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEW_START }
               val cal = Calendar.getInstance().apply { add(Calendar.MONTH, 1) }
               val fmt = SimpleDateFormat("d MMMM yyyy", Locale("ar"))
               val dBtn = Button(this).apply { text = "تتفتح يوم: " + fmt.format(cal.time); isAllCaps = false }
