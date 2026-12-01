@@ -1,0 +1,244 @@
+name: build-app24-filters
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app24-filters.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "FilterStudio"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx3g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.filters"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.filters"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+       
+      }
+      dependencies {
+       implementation("androidx.exifinterface:exifinterface:1.3.7")
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE"/>
+      <application android:label="استوديو الفلاتر" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0C0F1A" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#F472B6" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#FBBF24" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/filters
+      cat > app/src/main/java/com/ali/filters/Main.kt <<'EOF_6'
+      package com.ali.filters
+      
+      import android.Manifest
+      import android.app.Activity
+      import android.content.ContentValues
+      import android.content.Intent
+      import android.content.pm.PackageManager
+      import android.graphics.*
+      import android.net.Uri
+      import android.os.Build
+      import android.os.Bundle
+      import android.provider.MediaStore
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.*
+      import androidx.exifinterface.media.ExifInterface
+      import kotlin.math.*
+      import kotlin.concurrent.thread
+      
+      class Main : Activity() {
+          var src: Bitmap? = null
+          var out: Bitmap? = null
+          lateinit var iv: ImageView; lateinit var tv: TextView
+          val BG = Color.parseColor("#0C0F1A"); val ACC = Color.parseColor("#F472B6")
+          val names = listOf("كرتون", "رسم بالقلم", "بكسل", "نيون", "سيبيا", "أبيض وأسود", "سلبي", "دافئ", "بارد", "غلتش", "فينيت", "الأصلي")
+          fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              val root = LinearLayout(this); root.orientation = LinearLayout.VERTICAL; root.setBackgroundColor(BG)
+              root.setPadding(dp(14), dp(34), dp(14), dp(10)); root.layoutDirection = View.LAYOUT_DIRECTION_RTL
+              val t = TextView(this); t.text = "استوديو الفلاتر"; t.setTextColor(ACC); t.textSize = 22f
+              t.typeface = Typeface.DEFAULT_BOLD; t.gravity = Gravity.CENTER; root.addView(t)
+              tv = TextView(this); tv.setTextColor(Color.GRAY); tv.gravity = Gravity.CENTER; tv.textSize = 12f
+              tv.text = "اختر صورة ثم جرّب الفلاتر • كل المعالجة على جهازك بدون إنترنت"; root.addView(tv)
+              iv = ImageView(this); iv.scaleType = ImageView.ScaleType.FIT_CENTER
+              root.addView(iv, LinearLayout.LayoutParams(-1, 0, 1f))
+              val hs = HorizontalScrollView(this); val row = LinearLayout(this); row.orientation = LinearLayout.HORIZONTAL
+              for (i in names.indices) {
+                  val x = Button(this); x.text = names[i]; x.setOnClickListener { apply(i) }
+                  row.addView(x)
+              }
+              hs.addView(row); root.addView(hs)
+              val r2 = LinearLayout(this); r2.orientation = LinearLayout.HORIZONTAL
+              val pick = Button(this); pick.text = "اختر صورة"; pick.setOnClickListener {
+                  val i = Intent(Intent.ACTION_GET_CONTENT); i.type = "image/*"; startActivityForResult(i, 1) }
+              val save = Button(this); save.text = "حفظ في المعرض"; save.setOnClickListener { save() }
+              val share = Button(this); share.text = "مشاركة"; share.setOnClickListener { share() }
+              for (x in listOf(pick, save, share)) r2.addView(x, LinearLayout.LayoutParams(0, -2, 1f))
+              root.addView(r2)
+              setContentView(root)
+          }
+          override fun onActivityResult(rc: Int, res: Int, d: Intent?) {
+              super.onActivityResult(rc, res, d)
+              if (rc != 1 || res != RESULT_OK || d?.data == null) return
+              try { load(d.data!!) } catch (e: Exception) { Toast.makeText(this, "تعذر فتح الصورة", Toast.LENGTH_LONG).show() }
+          }
+          fun load(u: Uri) {
+              val o = BitmapFactory.Options(); o.inJustDecodeBounds = true
+              contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, o) }
+              var s = 1; while (max(o.outWidth, o.outHeight) / s > 1400) s *= 2
+              val o2 = BitmapFactory.Options(); o2.inSampleSize = s
+              var bm = contentResolver.openInputStream(u)!!.use { BitmapFactory.decodeStream(it, null, o2) }!!
+              try {
+                  val ex = contentResolver.openInputStream(u)!!.use { ExifInterface(it) }
+                  val deg = when (ex.getAttributeInt(ExifInterface.TAG_ORIENTATION, 1)) { 6 -> 90f; 3 -> 180f; 8 -> 270f; else -> 0f }
+                  if (deg != 0f) { val m = Matrix(); m.postRotate(deg); bm = Bitmap.createBitmap(bm, 0, 0, bm.width, bm.height, m, true) }
+              } catch (e: Exception) {}
+              src = bm.copy(Bitmap.Config.ARGB_8888, true); out = src; iv.setImageBitmap(out)
+          }
+          fun apply(i: Int) {
+              val s = src ?: run { Toast.makeText(this, "اختر صورة أولاً", Toast.LENGTH_SHORT).show(); return }
+              tv.text = "جارٍ التطبيق..."
+              thread {
+                  val r = filter(s, i)
+                  runOnUiThread { out = r; iv.setImageBitmap(r); tv.text = "الفلتر: " + names[i] }
+              }
+          }
+          fun px(b: Bitmap): IntArray { val a = IntArray(b.width * b.height); b.getPixels(a, 0, b.width, 0, 0, b.width, b.height); return a }
+          fun mk(a: IntArray, w: Int, h: Int): Bitmap { val b = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888); b.setPixels(a, 0, w, 0, 0, w, h); return b }
+          fun lum(c: Int) = (0.299f * Color.red(c) + 0.587f * Color.green(c) + 0.114f * Color.blue(c))
+          fun clamp(v: Float) = v.toInt().coerceIn(0, 255)
+          fun edges(a: IntArray, w: Int, h: Int): FloatArray {
+              val g = FloatArray(w * h) { lum(a[it]) }; val e = FloatArray(w * h)
+              for (y in 1 until h - 1) for (x in 1 until w - 1) {
+                  val i = y * w + x
+                  val gx = -g[i - w - 1] - 2 * g[i - 1] - g[i + w - 1] + g[i - w + 1] + 2 * g[i + 1] + g[i + w + 1]
+                  val gy = -g[i - w - 1] - 2 * g[i - w] - g[i - w + 1] + g[i + w - 1] + 2 * g[i + w] + g[i + w + 1]
+                  e[i] = sqrt(gx * gx + gy * gy)
+              }
+              return e
+          }
+          fun filter(s: Bitmap, k: Int): Bitmap {
+              val w = s.width; val h = s.height; val a = px(s); val o = IntArray(a.size)
+              when (k) {
+                  0 -> { val e = edges(a, w, h)
+                      for (i in a.indices) { val c = a[i]
+                          val lv = 5f; fun q(v: Int) = clamp(floor(v / 255f * lv) / lv * 255f + 25f)
+                          var r = q(Color.red(c)); var g = q(Color.green(c)); var b = q(Color.blue(c))
+                          if (e[i] > 110f) { r = r / 4; g = g / 4; b = b / 4 }
+                          o[i] = Color.rgb(r, g, b) } }
+                  1 -> { val e = edges(a, w, h); for (i in a.indices) { val v = clamp(255f - e[i] * 1.6f); o[i] = Color.rgb(v, v, v) } }
+                  2 -> { val bs = max(8, w / 90)
+                      var y = 0
+                      while (y < h) { var x = 0
+                          while (x < w) { var r = 0; var g = 0; var b = 0; var n = 0
+                              for (yy in y until min(h, y + bs)) for (xx in x until min(w, x + bs)) { val c = a[yy * w + xx]; r += Color.red(c); g += Color.green(c); b += Color.blue(c); n++ }
+                              val c = Color.rgb(r / n, g / n, b / n)
+                              for (yy in y until min(h, y + bs)) for (xx in x until min(w, x + bs)) o[yy * w + xx] = c
+                              x += bs }
+                          y += bs } }
+                  3 -> { val e = edges(a, w, h)
+                      for (i in a.indices) { val v = clamp(e[i] * 2f); val hue = ((i % w).toFloat() / w * 300f + (i / w).toFloat() / h * 60f) % 360f
+                          val c = Color.HSVToColor(floatArrayOf(hue, 0.85f, v / 255f)); o[i] = c } }
+                  4 -> for (i in a.indices) { val c = a[i]; val r = Color.red(c); val g = Color.green(c); val b = Color.blue(c)
+                      o[i] = Color.rgb(clamp(0.393f * r + 0.769f * g + 0.189f * b), clamp(0.349f * r + 0.686f * g + 0.168f * b), clamp(0.272f * r + 0.534f * g + 0.131f * b)) }
+                  5 -> for (i in a.indices) { val v = clamp(lum(a[i])); o[i] = Color.rgb(v, v, v) }
+                  6 -> for (i in a.indices) { val c = a[i]; o[i] = Color.rgb(255 - Color.red(c), 255 - Color.green(c), 255 - Color.blue(c)) }
+                  7 -> for (i in a.indices) { val c = a[i]; o[i] = Color.rgb(clamp(Color.red(c) * 1.12f + 8), clamp(Color.green(c) * 1.02f), clamp(Color.blue(c) * 0.86f)) }
+                  8 -> for (i in a.indices) { val c = a[i]; o[i] = Color.rgb(clamp(Color.red(c) * 0.88f), clamp(Color.green(c) * 1.03f), clamp(Color.blue(c) * 1.14f + 8)) }
+                  9 -> { val sh = max(6, w / 60)
+                      for (y in 0 until h) for (x in 0 until w) {
+                          val rx = (x + sh).coerceAtMost(w - 1); val bx = (x - sh).coerceAtLeast(0)
+                          val line = if ((y / 9) % 5 == 0) 18 else 0
+                          o[y * w + x] = Color.rgb(clamp(Color.red(a[y * w + rx]).toFloat() + line), Color.green(a[y * w + x]), clamp(Color.blue(a[y * w + bx]).toFloat() + line)) } }
+                  10 -> { val cx = w / 2f; val cy = h / 2f; val md = hypot(cx, cy)
+                      for (y in 0 until h) for (x in 0 until w) { val d = hypot(x - cx, y - cy) / md; val f = (1f - 0.85f * d * d).coerceIn(0.1f, 1f); val c = a[y * w + x]
+                          o[y * w + x] = Color.rgb(clamp(Color.red(c) * f), clamp(Color.green(c) * f), clamp(Color.blue(c) * f)) } }
+                  else -> return s
+              }
+              return mk(o, w, h)
+          }
+          fun save() {
+              val b = out ?: run { Toast.makeText(this, "اختر صورة أولاً", Toast.LENGTH_SHORT).show(); return }
+              if (Build.VERSION.SDK_INT < 29 && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE) != PackageManager.PERMISSION_GRANTED) {
+                  requestPermissions(arrayOf(Manifest.permission.WRITE_EXTERNAL_STORAGE), 2); return }
+              try {
+                  val cv = ContentValues(); cv.put(MediaStore.Images.Media.DISPLAY_NAME, "filter_" + System.currentTimeMillis() + ".jpg")
+                  cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                  if (Build.VERSION.SDK_INT >= 29) cv.put(MediaStore.Images.Media.RELATIVE_PATH, "Pictures/Filters")
+                  val u = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)!!
+                  contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                  Toast.makeText(this, "تم الحفظ في المعرض", Toast.LENGTH_SHORT).show()
+              } catch (e: Exception) { Toast.makeText(this, "تعذر الحفظ", Toast.LENGTH_LONG).show() }
+          }
+          fun share() {
+              val b = out ?: return
+              try {
+                  val cv = ContentValues(); cv.put(MediaStore.Images.Media.DISPLAY_NAME, "share_" + System.currentTimeMillis() + ".jpg"); cv.put(MediaStore.Images.Media.MIME_TYPE, "image/jpeg")
+                  val u = contentResolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, cv)!!
+                  contentResolver.openOutputStream(u)!!.use { b.compress(Bitmap.CompressFormat.JPEG, 92, it) }
+                  val i = Intent(Intent.ACTION_SEND); i.type = "image/jpeg"; i.putExtra(Intent.EXTRA_STREAM, u)
+                  startActivity(Intent.createChooser(i, "مشاركة"))
+              } catch (e: Exception) { Toast.makeText(this, "تعذرت المشاركة، جرّب الحفظ", Toast.LENGTH_LONG).show() }
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk FilterStudio.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app24-filters --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app24-filters FilterStudio.apk --repo $GITHUB_REPOSITORY --title 'استوديو الفلاتر' --notes 'Offline photo filters (cartoon, sketch, pixel, neon...). Pure Kotlin, no AI model'
