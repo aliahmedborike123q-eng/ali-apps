@@ -1,0 +1,228 @@
+name: build-app01-capsule
+on:
+ workflow_dispatch:
+ push:
+  paths: [".github/workflows/app01-capsule.yml"]
+permissions:
+ contents: write
+jobs:
+ build:
+  runs-on: ubuntu-latest
+  steps:
+   - uses: actions/setup-java@v4
+     with:
+      distribution: temurin
+      java-version: "17"
+   - name: Build
+     run: |
+      set -e
+      cat > settings.gradle.kts <<'EOF_0'
+      pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+      dependencyResolutionManagement { repositories { google(); mavenCentral() } }
+      rootProject.name = "TimeCapsule"
+      include(":app")
+      EOF_0
+      cat > build.gradle.kts <<'EOF_1'
+      plugins {
+       id("com.android.application") version "8.2.2" apply false
+       id("org.jetbrains.kotlin.android") version "1.9.22" apply false
+      }
+      EOF_1
+      cat > gradle.properties <<'EOF_2'
+      org.gradle.jvmargs=-Xmx2g
+      android.useAndroidX=true
+      org.gradle.daemon=false
+      EOF_2
+      mkdir -p app
+      cat > app/build.gradle.kts <<'EOF_3'
+      plugins { id("com.android.application"); id("org.jetbrains.kotlin.android") }
+      android {
+       namespace = "com.ali.capsule"
+       compileSdk = 34
+       defaultConfig { applicationId = "com.ali.capsule"; minSdk = 24; targetSdk = 33; versionCode = 1; versionName = "1.0" }
+       signingConfigs { create("rel") { storeFile = file("../ali.jks"); storePassword = "aliapps123"; keyAlias = "ali"; keyPassword = "aliapps123" } }
+       buildTypes { release { isMinifyEnabled = false; signingConfig = signingConfigs.getByName("rel") } }
+       compileOptions { sourceCompatibility = JavaVersion.VERSION_17; targetCompatibility = JavaVersion.VERSION_17 }
+       kotlinOptions { jvmTarget = "17" }
+      }
+      EOF_3
+      mkdir -p app/src/main
+      cat > app/src/main/AndroidManifest.xml <<'EOF_4'
+      <?xml version="1.0" encoding="utf-8"?>
+      <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+      
+      <application android:label="كبسولة الزمن" android:icon="@drawable/ic" android:supportsRtl="true" android:theme="@android:style/Theme.Material.NoActionBar">
+      <activity android:name=".Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      </activity>
+      </application>
+      </manifest>
+      EOF_4
+      mkdir -p app/src/main/res/drawable
+      cat > app/src/main/res/drawable/ic.xml <<'EOF_5'
+      <?xml version="1.0" encoding="utf-8"?>
+      <vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+      <path android:fillColor="#0E1220" android:pathData="M0,0h108v108h-108z"/>
+      <path android:fillColor="#7C5CFF" android:pathData="M54,54m-30,0a30,30 0 1,1 60,0a30,30 0 1,1 -60,0"/>
+      <path android:fillColor="#22D3EE" android:pathData="M54,54m-16,0a16,16 0 1,1 32,0a16,16 0 1,1 -32,0"/>
+      </vector>
+      EOF_5
+      mkdir -p app/src/main/java/com/ali/capsule
+      cat > app/src/main/java/com/ali/capsule/Main.kt <<'EOF_6'
+      package com.ali.capsule
+      
+      import android.app.Activity
+      import android.app.AlertDialog
+      import android.app.DatePickerDialog
+      import android.graphics.Color
+      import android.graphics.Typeface
+      import android.graphics.drawable.GradientDrawable
+      import android.os.Bundle
+      import android.os.Handler
+      import android.os.Looper
+      import android.view.Gravity
+      import android.view.View
+      import android.widget.Button
+      import android.widget.EditText
+      import android.widget.LinearLayout
+      import android.widget.ScrollView
+      import android.widget.TextView
+      import android.widget.Toast
+      import org.json.JSONArray
+      import org.json.JSONObject
+      import java.text.SimpleDateFormat
+      import java.util.Calendar
+      import java.util.Date
+      import java.util.Locale
+      
+      class Main : Activity() {
+          private val BG = Color.parseColor("#0E1220")
+          private val CARD = Color.parseColor("#181E33")
+          private val ACC = Color.parseColor("#7C5CFF")
+          private val ACC2 = Color.parseColor("#22D3EE")
+          private val TXT = Color.parseColor("#F2F4FF")
+          private val SUB = Color.parseColor("#9AA3C7")
+          private lateinit var list: LinearLayout
+          private lateinit var count: TextView
+          private val ui = Handler(Looper.getMainLooper())
+          private val tick = object : Runnable { override fun run() { render(); ui.postDelayed(this, 30000) } }
+      
+          private fun dp(v: Int) = (v * resources.displayMetrics.density).toInt()
+          private fun shape(c: Int, r: Int) = GradientDrawable().apply { setColor(c); cornerRadius = dp(r).toFloat() }
+          private fun tv(t: String, size: Float, c: Int, bold: Boolean = false) = TextView(this).apply {
+              text = t; textSize = size; setTextColor(c)
+              if (bold) typeface = Typeface.DEFAULT_BOLD
+              textAlignment = View.TEXT_ALIGNMENT_VIEWSTART
+          }
+      
+          override fun onCreate(b: Bundle?) {
+              super.onCreate(b)
+              window.statusBarColor = BG
+              window.navigationBarColor = BG
+              val scroll = ScrollView(this).apply { setBackgroundColor(BG); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(40), dp(18), dp(40)) }
+              val head = LinearLayout(this).apply {
+                  orientation = LinearLayout.VERTICAL; setPadding(dp(22), dp(26), dp(22), dp(26))
+                  background = GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(ACC, ACC2)).apply { cornerRadius = dp(24).toFloat() }
+              }
+              head.addView(tv("⏳ كبسولة الزمن", 28f, Color.WHITE, true))
+              head.addView(tv("اكتب رسالة لنفسك في المستقبل، واقفلها لحد تاريخ تختاره. مش هتتفتح قبل ميعادها.", 14f, Color.parseColor("#EEEEFF"), false).apply { setPadding(0, dp(8), 0, 0) })
+              count = tv("", 13f, Color.WHITE, true).apply { setPadding(0, dp(12), 0, 0) }
+              head.addView(count)
+              root.addView(head)
+              val add = Button(this).apply {
+                  text = "+  كبسولة جديدة"; textSize = 17f; setTextColor(Color.WHITE); isAllCaps = false
+                  background = shape(Color.parseColor("#232B4A"), 18)
+                  setOnClickListener { create() }
+              }
+              root.addView(add, LinearLayout.LayoutParams(-1, dp(56)).apply { topMargin = dp(18); bottomMargin = dp(8) })
+              list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+              root.addView(list)
+              scroll.addView(root)
+              setContentView(scroll)
+          }
+      
+          override fun onResume() { super.onResume(); ui.post(tick) }
+          override fun onPause() { super.onPause(); ui.removeCallbacks(tick) }
+      
+          private fun load(): JSONArray = try { JSONArray(getSharedPreferences("c", 0).getString("items", "[]")) } catch (e: Exception) { JSONArray() }
+          private fun save(a: JSONArray) { getSharedPreferences("c", 0).edit().putString("items", a.toString()).apply() }
+      
+          private fun left(ms: Long): String {
+              var m = ms / 60000
+              val d = m / 1440; m %= 1440
+              val h = m / 60; m %= 60
+              return if (d > 0) "$d يوم و $h ساعة" else if (h > 0) "$h ساعة و $m دقيقة" else "$m دقيقة"
+          }
+      
+          private fun render() {
+              list.removeAllViews()
+              val a = load()
+              val now = System.currentTimeMillis()
+              var open = 0
+              val fmt = SimpleDateFormat("d MMMM yyyy", Locale("ar"))
+              if (a.length() == 0) {
+                  list.addView(tv("لسه مفيش كبسولات. اضغط على «كبسولة جديدة» وابدأ.", 15f, SUB).apply { setPadding(dp(6), dp(30), dp(6), 0); gravity = Gravity.CENTER })
+              }
+              for (i in a.length() - 1 downTo 0) {
+                  val o = a.getJSONObject(i)
+                  val unlock = o.getLong("unlock")
+                  val isOpen = now >= unlock
+                  if (isOpen) open++
+                  val card = LinearLayout(this).apply {
+                      orientation = LinearLayout.VERTICAL; setPadding(dp(18), dp(16), dp(18), dp(16))
+                      background = shape(CARD, 20)
+                  }
+                  card.addView(tv((if (isOpen) "🔓 " else "🔒 ") + o.getString("title"), 18f, TXT, true))
+                  card.addView(tv(if (isOpen) "اتفتحت. اضغط عشان تقرأ رسالتك." else "تتفتح بعد " + left(unlock - now), 14f, if (isOpen) ACC2 else SUB).apply { setPadding(0, dp(6), 0, 0) })
+                  card.addView(tv("تاريخ الفتح: " + fmt.format(Date(unlock)), 12f, SUB).apply { setPadding(0, dp(4), 0, 0) })
+                  card.setOnClickListener {
+                      if (isOpen) {
+                          AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle(o.getString("title")).setMessage(o.getString("msg") + "\n\nكتبتها يوم " + fmt.format(Date(o.getLong("created")))).setPositiveButton("تمام", null).show()
+                      } else Toast.makeText(this, "لسه بدري. استنى ميعادها.", Toast.LENGTH_SHORT).show()
+                  }
+                  card.setOnLongClickListener {
+                      AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setMessage("تحذف الكبسولة دي؟").setPositiveButton("احذف") { _, _ ->
+                          val n = JSONArray(); for (j in 0 until a.length()) if (j != i) n.put(a.getJSONObject(j)); save(n); render()
+                      }.setNegativeButton("إلغاء", null).show(); true
+                  }
+                  list.addView(card, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(12) })
+              }
+              count.text = "${a.length()} كبسولة  •  $open مفتوحة  •  ${a.length() - open} مقفولة"
+          }
+      
+          private fun create() {
+              val box = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(12), dp(20), 0); layoutDirection = View.LAYOUT_DIRECTION_RTL }
+              val t = EditText(this).apply { hint = "العنوان"; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEWSTART }
+              val m = EditText(this).apply { hint = "رسالتك لنفسك في المستقبل"; minLines = 4; gravity = Gravity.TOP; setTextColor(Color.WHITE); setHintTextColor(SUB); textAlignment = View.TEXT_ALIGNMENT_VIEWSTART }
+              val cal = Calendar.getInstance().apply { add(Calendar.MONTH, 1) }
+              val fmt = SimpleDateFormat("d MMMM yyyy", Locale("ar"))
+              val dBtn = Button(this).apply { text = "تتفتح يوم: " + fmt.format(cal.time); isAllCaps = false }
+              dBtn.setOnClickListener {
+                  DatePickerDialog(this, { _, y, mo, d -> cal.set(y, mo, d, 9, 0, 0); dBtn.text = "تتفتح يوم: " + fmt.format(cal.time) }, cal.get(Calendar.YEAR), cal.get(Calendar.MONTH), cal.get(Calendar.DAY_OF_MONTH)).show()
+              }
+              box.addView(t); box.addView(m); box.addView(dBtn)
+              AlertDialog.Builder(this, AlertDialog.THEME_DEVICE_DEFAULT_DARK).setTitle("كبسولة جديدة").setView(box)
+                  .setPositiveButton("اقفلها") { _, _ ->
+                      val title = t.text.toString().trim().ifEmpty { "كبسولة بدون عنوان" }
+                      val msg = m.text.toString().trim()
+                      if (msg.isEmpty()) { Toast.makeText(this, "اكتب رسالة الأول", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                      if (cal.timeInMillis <= System.currentTimeMillis()) { Toast.makeText(this, "اختار تاريخ في المستقبل", Toast.LENGTH_SHORT).show(); return@setPositiveButton }
+                      val a = load()
+                      a.put(JSONObject().put("title", title).put("msg", msg).put("unlock", cal.timeInMillis).put("created", System.currentTimeMillis()))
+                      save(a); render()
+                  }.setNegativeButton("إلغاء", null).show()
+          }
+      }
+      EOF_6
+      echo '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' | base64 -d > ali.jks
+      echo sdk.dir=$ANDROID_HOME > local.properties
+      curl -sL -o g.zip https://services.gradle.org/distributions/gradle-8.5-bin.zip && unzip -q g.zip
+      gradle-8.5/bin/gradle --no-daemon assembleRelease
+      cp app/build/outputs/apk/release/app-release.apk TimeCapsule.apk
+   - name: Publish
+     env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+     run: |
+      gh release delete app01-capsule --repo $GITHUB_REPOSITORY --yes --cleanup-tag || true
+      gh release create app01-capsule TimeCapsule.apk --repo $GITHUB_REPOSITORY --title 'كبسولة الزمن' --notes 'Time capsule app (Arabic)'
